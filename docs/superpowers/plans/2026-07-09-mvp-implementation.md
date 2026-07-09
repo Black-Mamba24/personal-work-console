@@ -880,6 +880,7 @@ git commit -m "feat: add workbench state core"
 - Create: `apps/desktop/src/workbench/PluginDrawer.tsx`
 - Create: `apps/desktop/src/workbench/SettingsDialog.tsx`
 - Modify: `apps/desktop/package.json`
+- Modify: `package-lock.json`
 
 **Interfaces:**
 - Consumes: `@pwc/plugin-contract`, `@pwc/storage`, `@pwc/workbench-core`。
@@ -892,6 +893,12 @@ git commit -m "feat: add workbench state core"
 - [ ] **Step 1: 定义平台桥 TypeScript 接口**
 
 实现本任务前先阅读 `docs/superpowers/specs/2026-07-09-mvp-ui-interaction-design.md`，并按其中的顶部工具栏、插件卡片、插件库抽屉、设置弹窗、悬浮快速入口和可访问性要求落地。
+
+先安装本任务测试需要的用户交互库：
+
+```bash
+npm install --workspace apps/desktop --save-dev @testing-library/user-event@14.6.1
+```
 
 创建 `apps/desktop/src/app/platform.ts`：
 
@@ -980,7 +987,7 @@ describe("WorkbenchPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
     await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
 
-    expect(screen.getByText("JSON 工具")).toBeInTheDocument();
+    expect(screen.getByLabelText("工作台")).toHaveTextContent("JSON 工具");
   });
 
   it("已添加插件不会重复添加第二个实例", async () => {
@@ -1030,15 +1037,20 @@ type WorkbenchPageProps = {
 
 ```tsx
 import { createTauriPlatformBridge } from "./platform";
+import type { PlatformBridge } from "./platform";
 import { WorkbenchPage } from "../workbench/WorkbenchPage";
 import "./app.css";
 
-const platform = createTauriPlatformBridge();
+type AppProps = {
+  platform?: PlatformBridge;
+};
 
-export function App() {
+export function App({ platform = createTauriPlatformBridge() }: AppProps) {
   return <WorkbenchPage platform={platform} />;
 }
 ```
+
+同时更新 `apps/desktop/src/app/App.test.tsx`，用测试内存 `PlatformBridge` 注入 `App`，避免 jsdom 测试直接调用 Tauri bridge。`apps/desktop/src/main.tsx` 继续渲染 `<App />`，由默认参数创建真实 Tauri bridge。
 
 - [ ] **Step 5: 运行测试和构建**
 
