@@ -515,7 +515,6 @@ git commit -m "feat: define builtin plugin contract"
   - `AppState`
   - `createEmptyAppState(nowIso: string): AppState`
   - `MemoryStorageAdapter`
-  - `JsonFileStorageAdapter`
   - Tauri commands: `load_app_state`, `save_app_state`, `get_data_file_path`
 
 - [ ] **Step 1: 创建 package**
