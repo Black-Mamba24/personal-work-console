@@ -277,6 +277,11 @@ code {
   overflow: auto;
 }
 
+.plugin-card__body--json {
+  overflow: hidden;
+  container-type: inline-size;
+}
+
 .plugin-card__menu-wrap {
   position: relative;
 }
@@ -346,6 +351,85 @@ code {
   font-size: 12px;
   line-height: 18px;
   text-align: center;
+}
+
+.json-tools {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.json-tools__actions {
+  flex-wrap: nowrap;
+}
+
+.json-tools__actions .ghost-button {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.json-tools__hint,
+.json-tools__error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.json-tools__hint {
+  color: #69706b;
+}
+
+.json-tools__error {
+  color: #a13d2d;
+}
+
+.json-tools__panes {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.json-tools__pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.json-tools__label {
+  color: #4b514d;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.json-tools__textarea {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #fbfcfa;
+  color: #232725;
+  font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.json-tools__textarea--output {
+  background: #f6f7f4;
+}
+
+@container (max-width: 560px) {
+  .json-tools__panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .health-reminder {

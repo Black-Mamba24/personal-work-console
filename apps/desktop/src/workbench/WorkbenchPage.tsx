@@ -21,6 +21,7 @@ import {
 import type { NotificationPermissionStatus, PlatformBridge } from "../app/platform";
 import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
 import { calculateNextTriggerAt } from "../plugins/health/reminderEngine";
+import { JsonToolsPlugin } from "../plugins/json/JsonToolsPlugin";
 import { PluginDrawer } from "./PluginDrawer";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -909,6 +910,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                           (rule) => rule.pluginInstanceId === instance.instanceId,
                         )}
                       />
+                    </div>
+                  ) : instance.pluginId === "json-tools" ? (
+                    <div className="plugin-card__body plugin-card__body--json">
+                      <JsonToolsPlugin platform={platform} />
                     </div>
                   ) : (
                     <div className="plugin-card__body">

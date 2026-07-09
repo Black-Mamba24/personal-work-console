@@ -645,6 +645,46 @@ describe("WorkbenchPage", () => {
     expect(screen.getByRole("button", { name: "格式化" })).not.toHaveFocus();
   });
 
+  it("JSON 插件在输出为空时禁用复制，生成输出后通过平台写入剪贴板", async () => {
+    const writeClipboard = vi.fn(async () => undefined);
+    render(<WorkbenchPage platform={bridge({ writeClipboard })} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    const copyButton = screen.getByRole("button", { name: "复制输出" });
+    expect(copyButton).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("JSON 输入"), { target: { value: '{"name":"pwc"}' } });
+    await userEvent.click(screen.getByRole("button", { name: "格式化" }));
+    await userEvent.click(copyButton);
+
+    expect(writeClipboard).toHaveBeenCalledWith('{\n  "name": "pwc"\n}');
+  });
+
+  it("JSON 插件解析失败时保留上一份合法输出", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    const input = screen.getByLabelText("JSON 输入");
+    const output = screen.getByLabelText("JSON 输出");
+
+    fireEvent.change(input, { target: { value: '{"name":"pwc"}' } });
+    await userEvent.click(screen.getByRole("button", { name: "格式化" }));
+    expect(output).toHaveValue('{\n  "name": "pwc"\n}');
+
+    await userEvent.clear(input);
+    fireEvent.change(input, { target: { value: "{bad" } });
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+
+    expect(screen.getByText(/JSON 解析失败/)).toBeInTheDocument();
+    expect(output).toHaveValue('{\n  "name": "pwc"\n}');
+  });
+
   it("⌘1 会把焦点送回工作台中的第一个卡片", async () => {
     render(<WorkbenchPage platform={bridge()} />);
 
