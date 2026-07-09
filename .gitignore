@@ -3,4 +3,5 @@ dist/
 .DS_Store
 *.log
 .idea/
+.superpowers/
 apps/desktop/src-tauri/target/

@@ -1,0 +1,41 @@
+.app-shell {
+  min-height: 100vh;
+  padding: 32px;
+  background: #f4f7fb;
+  color: #14213d;
+  font-family:
+    "Inter",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Microsoft YaHei",
+    sans-serif;
+}
+
+.top-bar {
+  margin: 0 auto 24px;
+  max-width: 960px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  color: #4b5563;
+  font-size: 14px;
+}
+
+.top-bar h1 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 600;
+}
+
+.workbench-placeholder {
+  display: grid;
+  place-items: center;
+  margin: 0 auto;
+  min-height: 360px;
+  max-width: 960px;
+  border: 1px solid #d5deea;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 18px;
+}
