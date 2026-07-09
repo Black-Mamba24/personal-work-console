@@ -1,0 +1,65 @@
+import { invoke } from "@tauri-apps/api/core";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
+import type { AppState } from "@pwc/storage";
+
+export type NotificationPayload = {
+  title: string;
+  body: string;
+};
+
+export type NotificationPermissionStatus = "granted" | "denied" | "prompt";
+
+export function resolveNotificationPermissionStatus(
+  granted: boolean,
+  permission: NotificationPermission | undefined,
+): NotificationPermissionStatus {
+  if (granted || permission === "granted") {
+    return "granted";
+  }
+
+  if (permission === "denied") {
+    return "denied";
+  }
+
+  return "prompt";
+}
+
+export interface PlatformBridge {
+  loadAppState(): Promise<AppState | null>;
+  saveAppState(state: AppState): Promise<void>;
+  getDataFilePath(): Promise<string>;
+  getNotificationPermissionStatus(): Promise<NotificationPermissionStatus>;
+  sendDesktopNotification(payload: NotificationPayload): Promise<void>;
+  writeClipboard(text: string): Promise<void>;
+}
+
+export function createTauriPlatformBridge(): PlatformBridge {
+  return {
+    async loadAppState() {
+      const raw = await invoke<string | null>("load_app_state");
+      return raw ? (JSON.parse(raw) as AppState) : null;
+    },
+    async saveAppState(state) {
+      await invoke("save_app_state", { stateJson: JSON.stringify(state) });
+    },
+    async getDataFilePath() {
+      return invoke<string>("get_data_file_path");
+    },
+    async getNotificationPermissionStatus() {
+      const granted = await isPermissionGranted();
+      const permission =
+        typeof window !== "undefined" && "Notification" in window
+          ? window.Notification.permission
+          : undefined;
+
+      return resolveNotificationPermissionStatus(granted, permission);
+    },
+    async sendDesktopNotification(payload) {
+      sendNotification({ title: payload.title, body: payload.body });
+    },
+    async writeClipboard(text) {
+      await writeText(text);
+    },
+  };
+}

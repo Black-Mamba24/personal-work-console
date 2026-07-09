@@ -1,38 +1,29 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { createEmptyAppState } from "@pwc/storage";
 import { App } from "./App";
+import type { PlatformBridge } from "./platform";
+
+function bridge(): PlatformBridge {
+  return {
+    loadAppState: vi.fn(async () => createEmptyAppState("2026-07-09T00:00:00.000Z")),
+    saveAppState: vi.fn(async () => undefined),
+    getDataFilePath: vi.fn(async () => "/tmp/personal-work-console/app-state.json"),
+    getNotificationPermissionStatus: vi.fn(async () => "granted" as const),
+    sendDesktopNotification: vi.fn(async () => undefined),
+    writeClipboard: vi.fn(async () => undefined),
+  };
+}
 
 describe("App", () => {
-  it("启动后第一屏展示个人工作台", () => {
-    render(<App />);
+  it("启动后第一屏展示工作台壳层", async () => {
+    render(<App platform={bridge()} />);
 
-    expect(screen.getByRole("heading", { name: "个人工作台" })).toBeInTheDocument();
-    expect(screen.getByLabelText("工作台")).toHaveTextContent("工作台加载中");
-  });
-});
+    expect(await screen.findByLabelText("工作台")).toBeInTheDocument();
+    const toolbar = screen.getByRole("banner");
 
-describe("应用入口", () => {
-  beforeEach(() => {
-    document.body.innerHTML = '<div id="root"></div>';
-  });
-
-  afterEach(() => {
-    cleanup();
-    document.body.innerHTML = "";
-    vi.resetModules();
-  });
-
-  it("通过主入口挂载个人工作台", async () => {
-    await import("../main");
-
-    expect(await screen.findByRole("heading", { name: "个人工作台" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("工作台")).toHaveTextContent("工作台加载中");
-  });
-
-  it("重复加载主入口时仍能挂载个人工作台", async () => {
-    await import("../main");
-
-    expect(await screen.findByRole("heading", { name: "个人工作台" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("工作台")).toHaveTextContent("工作台加载中");
+    expect(within(toolbar).getByRole("button", { name: "打开插件库" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "进入布局编辑" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "打开设置" })).toBeInTheDocument();
   });
 });
