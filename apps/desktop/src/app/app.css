@@ -282,6 +282,11 @@ code {
   container-type: inline-size;
 }
 
+.plugin-card__body--qr {
+  overflow: hidden;
+  container-type: inline-size;
+}
+
 .plugin-card__menu-wrap {
   position: relative;
 }
@@ -429,6 +434,238 @@ code {
 @container (max-width: 560px) {
   .json-tools__panes {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.qr-plugin {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qr-plugin__actions {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.qr-plugin__segmented {
+  display: inline-flex;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #f6f7f4;
+}
+
+.qr-plugin__segment {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #69706b;
+}
+
+.qr-plugin__segment--active {
+  background: #ffffff;
+  color: #232725;
+  box-shadow: 0 1px 2px rgba(35, 39, 37, 0.08);
+}
+
+.qr-plugin__content {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+}
+
+.qr-plugin__content--generate,
+.qr-plugin__content--decode {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+}
+
+.qr-plugin__field,
+.qr-plugin__upload,
+.qr-plugin__upload-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qr-plugin__upload-pane {
+  justify-content: flex-start;
+}
+
+.qr-plugin__upload {
+  justify-content: center;
+  padding: 12px;
+  border: 1px dashed #d8ddd7;
+  border-radius: 8px;
+  background: #fbfcfa;
+  transition:
+    border-color 120ms ease-out,
+    background-color 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+
+.qr-plugin__upload--drag-active {
+  border-color: #2f7d68;
+  background: rgba(47, 125, 104, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(47, 125, 104, 0.12);
+}
+
+.qr-plugin__upload-copy {
+  color: #69706b;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.qr-plugin__label {
+  color: #4b514d;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.qr-plugin__textarea,
+.qr-plugin__file-input {
+  width: 100%;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #fbfcfa;
+  color: #232725;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.qr-plugin__textarea {
+  min-height: 0;
+  flex: 1;
+  resize: none;
+  padding: 10px 12px;
+  font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+.qr-plugin__textarea--readonly {
+  background: #f6f7f4;
+}
+
+.qr-plugin__file-input {
+  padding: 8px 10px;
+  background: #ffffff;
+}
+
+.qr-plugin__panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px solid #e7ebe6;
+  border-radius: 8px;
+  background: #fbfcfa;
+}
+
+.qr-plugin__panel--decode {
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.qr-plugin__preview,
+.qr-plugin__decode-result {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.qr-plugin__preview {
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-plugin__image,
+.qr-plugin__decode-image {
+  display: block;
+  max-width: 100%;
+  border-radius: 8px;
+}
+
+.qr-plugin__image {
+  width: min(100%, 224px);
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.qr-plugin__decode-result {
+  gap: 12px;
+}
+
+.qr-plugin__decode-preview {
+  display: flex;
+  width: 120px;
+  min-width: 120px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #e7ebe6;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.qr-plugin__decode-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.qr-plugin__hint,
+.qr-plugin__error,
+.qr-plugin__empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.qr-plugin__hint,
+.qr-plugin__empty {
+  color: #69706b;
+}
+
+.qr-plugin__error {
+  color: #a13d2d;
+}
+
+.qr-plugin__error-slot {
+  min-height: 16px;
+}
+
+.qr-plugin__error-slot--empty {
+  visibility: hidden;
+}
+
+@container (max-width: 620px) {
+  .qr-plugin__actions {
+    flex-wrap: wrap;
+  }
+
+  .qr-plugin__content--generate,
+  .qr-plugin__content--decode {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .qr-plugin__decode-result {
+    flex-direction: column;
+  }
+
+  .qr-plugin__decode-preview {
+    width: 100%;
+    min-width: 0;
+    min-height: 120px;
   }
 }
 

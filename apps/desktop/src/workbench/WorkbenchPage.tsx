@@ -22,6 +22,7 @@ import type { NotificationPermissionStatus, PlatformBridge } from "../app/platfo
 import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
 import { calculateNextTriggerAt } from "../plugins/health/reminderEngine";
 import { JsonToolsPlugin } from "../plugins/json/JsonToolsPlugin";
+import { QrCodePlugin } from "../plugins/qr/QrCodePlugin";
 import { PluginDrawer } from "./PluginDrawer";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -118,7 +119,7 @@ function createPluginSummary(pluginId: PluginId) {
   }
 
   return {
-    lines: ["生成与解码模式占位", "本地图片选择与预览壳层"],
+    lines: ["实时生成与本地解码", "复制文本与本地图片处理"],
     accent: "qr",
     primary: "生成",
     rows: ["输入内容", "二维码预览"],
@@ -914,6 +915,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                   ) : instance.pluginId === "json-tools" ? (
                     <div className="plugin-card__body plugin-card__body--json">
                       <JsonToolsPlugin platform={platform} />
+                    </div>
+                  ) : instance.pluginId === "qr-code-generator" ? (
+                    <div className="plugin-card__body plugin-card__body--qr">
+                      <QrCodePlugin platform={platform} />
                     </div>
                   ) : (
                     <div className="plugin-card__body">

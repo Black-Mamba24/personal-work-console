@@ -1,0 +1,330 @@
+import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import type { PlatformBridge } from "../../app/platform";
+import {
+  createQrDataUrl,
+  decodeQrFromImageData,
+  type QrDecodeResult,
+  type QrGenerateResult,
+} from "./qrTools";
+
+type QrCodePluginProps = {
+  platform: PlatformBridge;
+};
+
+type QrMode = "generate" | "decode";
+
+type DecodedPreview = {
+  fileName: string;
+  imageUrl: string;
+};
+
+function isSupportedDecodeFile(file: File): boolean {
+  return file.type === "image/png" || file.type === "image/jpeg";
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.addEventListener("load", () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("图片无法读取"));
+        return;
+      }
+
+      resolve(reader.result);
+    });
+
+    reader.addEventListener("error", () => {
+      reject(new Error("图片无法读取"));
+    });
+
+    reader.readAsDataURL(file);
+  });
+}
+
+function createImageElement(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+
+    image.addEventListener("load", () => resolve(image));
+    image.addEventListener("error", () => reject(new Error("图片无法读取")));
+    image.src = dataUrl;
+  });
+}
+
+async function readImageData(file: File): Promise<{ imageData: ImageData; imageUrl: string }> {
+  const imageUrl = await readFileAsDataUrl(file);
+  const image = await createImageElement(imageUrl);
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("图片无法读取");
+  }
+
+  context.drawImage(image, 0, 0);
+
+  return {
+    imageData: context.getImageData(0, 0, canvas.width, canvas.height),
+    imageUrl,
+  };
+}
+
+export function QrCodePlugin({ platform }: QrCodePluginProps) {
+  const [mode, setMode] = useState<QrMode>("generate");
+  const [input, setInput] = useState("");
+  const [generateResult, setGenerateResult] = useState<QrGenerateResult | null>(null);
+  const [decodeResult, setDecodeResult] = useState<QrDecodeResult | null>(null);
+  const [decodeError, setDecodeError] = useState<string | null>(null);
+  const [decodedPreview, setDecodedPreview] = useState<DecodedPreview | null>(null);
+  const [decodePending, setDecodePending] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const generateSequenceRef = useRef(0);
+  const decodeSequenceRef = useRef(0);
+  const decodeInputId = useId();
+
+  useEffect(() => {
+    const currentSequence = generateSequenceRef.current + 1;
+    generateSequenceRef.current = currentSequence;
+
+    if (!input) {
+      setGenerateResult(null);
+      return;
+    }
+
+    void (async () => {
+      const result = await createQrDataUrl(input);
+      if (generateSequenceRef.current !== currentSequence) {
+        return;
+      }
+
+      setGenerateResult(result);
+    })();
+  }, [input]);
+
+  function handleCopyInput() {
+    if (!input) {
+      return;
+    }
+
+    void platform.writeClipboard(input);
+  }
+
+  function handleCopyDecodedText() {
+    if (!decodeResult?.ok) {
+      return;
+    }
+
+    void platform.writeClipboard(decodeResult.text);
+  }
+
+  function handleDecodeModeChange(nextMode: QrMode) {
+    setMode(nextMode);
+  }
+
+  function processDecodeFile(file: File | null) {
+    if (!file) {
+      return;
+    }
+
+    const currentSequence = decodeSequenceRef.current + 1;
+    decodeSequenceRef.current = currentSequence;
+
+    if (!isSupportedDecodeFile(file)) {
+      setDecodedPreview(null);
+      setDecodeResult(null);
+      setDecodeError("请选择 PNG 或 JPEG 图片。");
+      setDecodePending(false);
+      return;
+    }
+
+    setDecodePending(true);
+    setDecodedPreview(null);
+    setDecodeResult(null);
+    setDecodeError(null);
+
+    void (async () => {
+      try {
+        const { imageData, imageUrl } = await readImageData(file);
+        if (decodeSequenceRef.current !== currentSequence) {
+          return;
+        }
+
+        setDecodedPreview({ fileName: file.name, imageUrl });
+        const result = decodeQrFromImageData(imageData);
+        if (!result.ok) {
+          setDecodeResult(null);
+          setDecodeError(result.error);
+          return;
+        }
+
+        setDecodeResult(result);
+        setDecodeError(null);
+      } catch {
+        if (decodeSequenceRef.current !== currentSequence) {
+          return;
+        }
+
+        setDecodedPreview(null);
+        setDecodeResult(null);
+        setDecodeError("图片无法读取");
+      } finally {
+        if (decodeSequenceRef.current === currentSequence) {
+          setDecodePending(false);
+        }
+      }
+    })();
+  }
+
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    processDecodeFile(file);
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setDragActive(true);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDragActive(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setDragActive(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setDragActive(false);
+    processDecodeFile(event.dataTransfer.files?.[0] ?? null);
+  }
+
+  return (
+    <div className="qr-plugin">
+      <div className="plugin-card__actions qr-plugin__actions">
+        <div aria-label="二维码模式" className="qr-plugin__segmented">
+          <button
+            aria-pressed={mode === "generate"}
+            className={`qr-plugin__segment ${mode === "generate" ? "qr-plugin__segment--active" : ""}`}
+            onClick={() => handleDecodeModeChange("generate")}
+            type="button"
+          >
+            生成
+          </button>
+          <button
+            aria-pressed={mode === "decode"}
+            className={`qr-plugin__segment ${mode === "decode" ? "qr-plugin__segment--active" : ""}`}
+            onClick={() => handleDecodeModeChange("decode")}
+            type="button"
+          >
+            解码
+          </button>
+        </div>
+        <button
+          className="ghost-button"
+          data-card-primary-action={mode === "generate" ? "true" : undefined}
+          disabled={mode === "generate" ? !input : !decodeResult?.ok}
+          onClick={mode === "generate" ? handleCopyInput : handleCopyDecodedText}
+          type="button"
+        >
+          {mode === "generate" ? "复制源字符串" : "复制解码字符串"}
+        </button>
+      </div>
+
+      {mode === "generate" ? (
+        <div className="qr-plugin__content qr-plugin__content--generate">
+          <label className="qr-plugin__field">
+            <span className="qr-plugin__label">二维码内容</span>
+            <textarea
+              className="qr-plugin__textarea"
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="输入文本、链接或命令"
+              spellCheck={false}
+              value={input}
+            />
+          </label>
+
+          <div className="qr-plugin__panel" aria-live="polite">
+            {!input ? (
+              <p className="qr-plugin__empty">输入内容后会在这里生成二维码。</p>
+            ) : generateResult?.ok ? (
+              <div className="qr-plugin__preview">
+                <img alt="二维码预览" className="qr-plugin__image" src={generateResult.dataUrl} />
+              </div>
+            ) : (
+              <p className="qr-plugin__error">{generateResult?.error ?? "二维码生成失败"}</p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="qr-plugin__content qr-plugin__content--decode">
+          <div className="qr-plugin__upload-pane">
+            <label
+              htmlFor={decodeInputId}
+              className={`qr-plugin__upload ${dragActive ? "qr-plugin__upload--drag-active" : ""}`}
+              onDragEnter={handleDragEnter}
+              onDragLeave={handleDragLeave}
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
+            >
+              <span className="qr-plugin__label">二维码图片</span>
+              <span className="qr-plugin__upload-copy">拖入或选择 PNG/JPEG 图片</span>
+              <input
+                accept="image/png,image/jpeg"
+                className="qr-plugin__file-input"
+                id={decodeInputId}
+                onChange={handleFileChange}
+                type="file"
+              />
+            </label>
+            <p
+              aria-live="polite"
+              className={`qr-plugin__error qr-plugin__error-slot ${decodeError ? "" : "qr-plugin__error-slot--empty"}`}
+              role="status"
+            >
+              {decodeError ?? "\u00a0"}
+            </p>
+          </div>
+
+          <div className="qr-plugin__panel qr-plugin__panel--decode" aria-live="polite">
+            {decodePending ? (
+              <p className="qr-plugin__hint">正在读取图片…</p>
+            ) : decodedPreview ? (
+              <div className="qr-plugin__decode-result">
+                <div className="qr-plugin__decode-preview">
+                  <img
+                    alt={`${decodedPreview.fileName} 预览`}
+                    className="qr-plugin__decode-image"
+                    src={decodedPreview.imageUrl}
+                  />
+                </div>
+                <label className="qr-plugin__field">
+                  <span className="qr-plugin__label">解码结果</span>
+                  <textarea
+                    className="qr-plugin__textarea qr-plugin__textarea--readonly"
+                    placeholder="识别结果会显示在这里"
+                    readOnly
+                    spellCheck={false}
+                    value={decodeResult?.ok ? decodeResult.text : ""}
+                  />
+                </label>
+              </div>
+            ) : (
+              <p className="qr-plugin__empty">选择 PNG 或 JPEG 图片后，会在这里显示解码结果。</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      <p className="qr-plugin__hint">所有内容仅保存在当前界面内存中，不会写入工作台状态。</p>
+    </div>
+  );
+}
