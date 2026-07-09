@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { createRef, type ComponentProps, type ReactNode, type Ref } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -725,14 +725,47 @@ describe("WorkbenchPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
     await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
     await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    expect(gridLayoutProps.current?.isDraggable).toBe(false);
+    expect(gridLayoutProps.current?.isResizable).toBe(false);
+
     await userEvent.click(screen.getByRole("button", { name: "进入布局编辑" }));
 
     expect(screen.getByTestId("grid-layout")).toBeInTheDocument();
+    expect(gridLayoutProps.current?.isDraggable).toBe(true);
+    expect(gridLayoutProps.current?.isResizable).toBe(true);
     expect(gridLayoutProps.current?.draggableHandle).toBe(".plugin-card__drag-handle");
     expect(gridLayoutProps.current?.draggableCancel).toBe(
       ".plugin-card__menu-wrap, .plugin-card__body, input, textarea, select, option, [role='menu'], [role='menuitem']",
     );
     expect(screen.getByRole("button", { name: "拖动 JSON 工具" })).toHaveAttribute("title", "拖动 JSON 工具");
+  });
+
+  it("编辑模式给网格传入带 ref 的标准 resize handle", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "进入布局编辑" }));
+
+    expect(typeof gridLayoutProps.current?.resizeHandle).toBe("function");
+
+    const handleRef = createRef<HTMLDivElement>();
+    const resizeHandle = (
+      gridLayoutProps.current?.resizeHandle as
+        | ((axis: string, ref: Ref<HTMLElement>) => ReactNode)
+        | undefined
+    )?.("se", handleRef);
+
+    const { container } = render(<>{resizeHandle}</>);
+    const handleElement = container.firstElementChild;
+
+    expect(handleElement).not.toBeNull();
+    expect(handleRef.current).toBe(handleElement);
+    expect(handleElement).toHaveClass("react-resizable-handle");
+    expect(handleElement).toHaveClass("react-resizable-handle-se");
+    expect(handleElement).toHaveClass("resize-handle");
   });
 
   it("网格宽度来自工作台容器测量值，而不是 window 宽度估算", async () => {

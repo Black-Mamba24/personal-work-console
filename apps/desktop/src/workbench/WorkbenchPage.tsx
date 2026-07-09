@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type Ref,
+} from "react";
 import GridLayout from "react-grid-layout";
 import {
   Check,
@@ -43,6 +51,8 @@ type GridLayoutItem = {
   maxW?: number;
   maxH?: number;
 };
+
+type ResizeHandleAxis = "s" | "w" | "e" | "n" | "sw" | "nw" | "se" | "ne";
 
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
 const CHECK_INTERVAL_MS = 30_000;
@@ -811,11 +821,15 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
               margin={[16, 16]}
               onDragStop={handleCommitLayout}
               onResizeStop={handleCommitLayout}
-              resizeHandle={
-                <div aria-hidden="true" className="resize-handle">
+              resizeHandle={(axis: ResizeHandleAxis, ref: Ref<HTMLElement>) => (
+                <div
+                  aria-hidden="true"
+                  className={`react-resizable-handle react-resizable-handle-${axis} resize-handle`}
+                  ref={ref as Ref<HTMLDivElement>}
+                >
                   <span />
                 </div>
-              }
+              )}
               rowHeight={96}
               width={gridWidth}
             >

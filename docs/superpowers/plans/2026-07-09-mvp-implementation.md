@@ -192,7 +192,7 @@ Expected: commit 成功。若仓库没有配置 Git 用户名或邮箱，先按�
 Run:
 
 ```bash
-npm create tauri-app@4.6.2 apps/desktop -- --template react-ts --manager npm --yes --tauri-version 2 --identifier com.personalworkconsole.app
+npm create tauri-app@4.6.2 apps/desktop -- --template react-ts --manager npm --yes --tauri-version 2 --identifier com.personalworkconsole.desktop
 ```
 
 Expected: `apps/desktop` 下生成 React + Tauri 项目，命令不进入交互式提问。
@@ -1526,7 +1526,7 @@ Expected:
 
 - `npm test` PASS。
 - `npm run build` PASS。
-- Tauri build 在 macOS 上 PASS，并产出桌面应用构建物。
+- Tauri build 在 macOS 上 PASS，并稳定产出 `.app` 桌面应用构建物；`.dmg` 不作为 MVP 验收前置。
 
 - [ ] **Step 3: 执行手动验收**
 

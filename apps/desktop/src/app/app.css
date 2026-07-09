@@ -899,6 +899,9 @@ code {
   height: 16px;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  background: none;
+  opacity: 1;
 }
 
 .resize-handle span {
@@ -907,6 +910,10 @@ code {
   height: 10px;
   border-right: 2px solid #2f7d68;
   border-bottom: 2px solid #2f7d68;
+}
+
+.react-grid-item > .resize-handle::after {
+  content: none;
 }
 
 .dialog-backdrop,

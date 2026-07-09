@@ -5,6 +5,10 @@ import { defineConfig } from "vite";
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
+  base: "./",
+  define: {
+    "process.env": {},
+  },
   plugins: [react()],
   test: {
     environment: "jsdom",
