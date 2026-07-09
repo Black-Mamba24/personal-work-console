@@ -45,6 +45,168 @@ function deferred<T>() {
 }
 
 describe("WorkbenchPage", () => {
+  it("健康提醒到期后只通知一次，并基于当前时间重算下一次触发", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-09T10:00:00.000Z"));
+
+    try {
+      const initialState = createEmptyAppState("2026-07-09T09:00:00.000Z");
+      initialState.pluginInstances = [
+        {
+          instanceId: "health-reminder-main",
+          pluginId: "health-reminder",
+          title: "健康提醒",
+          enabled: true,
+          visibleOnWorkbench: true,
+          config: {},
+          lastLayout: {
+            instanceId: "health-reminder-main",
+            x: 0,
+            y: 0,
+            w: 4,
+            h: 3,
+            minW: 3,
+            minH: 2,
+            maxW: 8,
+            maxH: 8,
+          },
+          createdAt: "2026-07-09T09:00:00.000Z",
+          updatedAt: "2026-07-09T09:00:00.000Z",
+        },
+      ];
+      initialState.layout = [
+        {
+          instanceId: "health-reminder-main",
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 3,
+          minW: 3,
+          minH: 2,
+          maxW: 8,
+          maxH: 8,
+        },
+      ];
+      initialState.healthReminderRules = [
+        {
+          id: "rule-1",
+          pluginInstanceId: "health-reminder-main",
+          enabled: true,
+          mode: "interval",
+          title: "站起来",
+          message: "喝水走动",
+          intervalMinutes: 45,
+          fixedTime: null,
+          lastTriggeredAt: null,
+          nextTriggerAt: "2026-07-09T10:00:00.000Z",
+          createdAt: "2026-07-09T09:00:00.000Z",
+          updatedAt: "2026-07-09T09:00:00.000Z",
+        },
+      ];
+
+      const sendDesktopNotification = vi.fn(async () => undefined);
+      const saveAppState = vi.fn(async () => undefined);
+      const platform = bridge({
+        loadAppState: vi.fn(async () => initialState),
+        saveAppState,
+        sendDesktopNotification,
+      });
+
+      render(<WorkbenchPage platform={platform} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByRole("button", { name: "新增提醒" })).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
+      expect(sendDesktopNotification).toHaveBeenCalledWith({ title: "站起来", body: "喝水走动" });
+
+      const saveCalls = saveAppState.mock.calls as unknown as Array<
+        [ReturnType<typeof createEmptyAppState>]
+      >;
+      const latestCall = saveCalls[saveCalls.length - 1];
+      expect(latestCall).toBeDefined();
+      if (!latestCall) {
+        throw new Error("缺少保存状态");
+      }
+
+      const latestSavedState = latestCall[0];
+      expect(latestSavedState.healthReminderRules[0]).toMatchObject({
+        lastTriggeredAt: "2026-07-09T10:00:30.000Z",
+        nextTriggerAt: "2026-07-09T10:45:30.000Z",
+      });
+      expect(latestSavedState.diagnostics.healthNotificationsSent).toBe(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("通知权限不可用时，健康提醒插件展示明确提示", async () => {
+    const initialState = createEmptyAppState("2026-07-09T09:00:00.000Z");
+    initialState.pluginInstances = [
+      {
+        instanceId: "health-reminder-main",
+        pluginId: "health-reminder",
+        title: "健康提醒",
+        enabled: true,
+        visibleOnWorkbench: true,
+        config: {},
+        lastLayout: {
+          instanceId: "health-reminder-main",
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 3,
+          minW: 3,
+          minH: 2,
+          maxW: 8,
+          maxH: 8,
+        },
+        createdAt: "2026-07-09T09:00:00.000Z",
+        updatedAt: "2026-07-09T09:00:00.000Z",
+      },
+    ];
+    initialState.layout = [
+      {
+        instanceId: "health-reminder-main",
+        x: 0,
+        y: 0,
+        w: 4,
+        h: 3,
+        minW: 3,
+        minH: 2,
+        maxW: 8,
+        maxH: 8,
+      },
+    ];
+
+    render(
+      <WorkbenchPage
+        platform={bridge({
+          loadAppState: vi.fn(async () => initialState),
+          getNotificationPermissionStatus: vi.fn(
+            async (): Promise<"denied"> => "denied",
+          ),
+        })}
+      />,
+    );
+
+    expect(await screen.findByText("通知权限不可用")).toBeInTheDocument();
+    expect(
+      screen.getByText("请在系统设置 > 通知中允许 Personal Work Console 发送通知。"),
+    ).toBeInTheDocument();
+  });
+
   it("加载完成前不能使用受保护入口，完成后才可以继续操作", async () => {
     const pendingState = deferred<ReturnType<typeof createEmptyAppState> | null>();
     const platform = bridge({

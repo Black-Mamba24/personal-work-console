@@ -273,6 +273,10 @@ code {
   padding: 16px;
 }
 
+.plugin-card__body--health {
+  overflow: auto;
+}
+
 .plugin-card__menu-wrap {
   position: relative;
 }
@@ -342,6 +346,227 @@ code {
   font-size: 12px;
   line-height: 18px;
   text-align: center;
+}
+
+.health-reminder {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.health-reminder__overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #eef1ec;
+}
+
+.health-reminder__overview strong,
+.health-reminder__permission strong {
+  display: block;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.health-reminder__label,
+.health-reminder__permission p,
+.health-reminder__empty {
+  margin: 0;
+  color: #69706b;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.health-reminder__permission {
+  padding: 0 0 12px;
+  border-bottom: 1px solid rgba(185, 129, 40, 0.2);
+  background: rgba(185, 129, 40, 0.08);
+  color: #7f5d1a;
+}
+
+.health-reminder__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.health-reminder__section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.health-reminder__section-header h3 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.health-reminder__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #4b514d;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.health-reminder__checkbox input {
+  margin: 0;
+}
+
+.health-reminder__form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.health-reminder__form-grid input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #232725;
+}
+
+.health-reminder__form-grid input[type="checkbox"] {
+  min-height: 0;
+  padding: 0;
+}
+
+.health-reminder__input-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.health-reminder__input-group input {
+  flex: 1;
+}
+
+.health-reminder__input-unit {
+  color: #4b514d;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.health-reminder__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #eef1ec;
+}
+
+.health-reminder__editor-header strong {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.health-reminder__segmented {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #f6f7f4;
+}
+
+.health-reminder__segment {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #4b514d;
+}
+
+.health-reminder__segment--active {
+  background: #ffffff;
+  color: #232725;
+  box-shadow: 0 1px 2px rgba(35, 39, 37, 0.08);
+}
+
+.health-reminder__rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.health-reminder__rule {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #eef1ec;
+}
+
+.health-reminder__rule-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.health-reminder__rule-summary strong {
+  display: block;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.health-reminder__rule-summary p {
+  margin: 4px 0 0;
+  color: #69706b;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.health-reminder__rule-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.health-reminder__rule-badges span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid #e7ebe6;
+  border-radius: 999px;
+  background: #fbfcfa;
+  color: #4b514d;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.health-reminder__rule-meta,
+.health-reminder__rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.health-reminder__rule-meta {
+  color: #69706b;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.health-reminder__error {
+  margin: 0;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .resize-handle {
@@ -578,6 +803,19 @@ code {
 @media (max-width: 1100px) {
   .plugin-card__placeholder {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .health-reminder__overview,
+  .health-reminder__form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .health-reminder__rule-summary {
+    flex-direction: column;
+  }
+
+  .health-reminder__rule-badges {
+    justify-content: flex-start;
   }
 }
 

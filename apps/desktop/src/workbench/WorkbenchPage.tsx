@@ -19,6 +19,8 @@ import {
   updateLayout,
 } from "@pwc/workbench-core";
 import type { NotificationPermissionStatus, PlatformBridge } from "../app/platform";
+import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
+import { calculateNextTriggerAt } from "../plugins/health/reminderEngine";
 import { PluginDrawer } from "./PluginDrawer";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -41,6 +43,7 @@ type GridLayoutItem = {
 };
 
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
+const CHECK_INTERVAL_MS = 30_000;
 const dragCancelSelector =
   ".plugin-card__menu-wrap, .plugin-card__body, input, textarea, select, option, [role='menu'], [role='menuitem']";
 const toolbarStyle = { position: "sticky", top: "24px", zIndex: 8 } as const;
@@ -104,15 +107,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function createPluginSummary(pluginId: PluginId) {
-  if (pluginId === "health-reminder") {
-    return {
-      lines: ["下一次 15:45 · 站起来活动一下", "2 条已启用"],
-      accent: "health",
-      primary: "新增提醒",
-      rows: ["站起来活动一下 · 45 分钟", "喝水 · 11:30"],
-    };
-  }
-
   if (pluginId === "json-tools") {
     return {
       lines: ["格式化、压缩与复制输出", "输入区与输出区占位"],
@@ -127,6 +121,46 @@ function createPluginSummary(pluginId: PluginId) {
     accent: "qr",
     primary: "生成",
     rows: ["输入内容", "二维码预览"],
+  };
+}
+
+function formatHealthSummaryTime(nextTriggerAt: string | null): string {
+  if (!nextTriggerAt) {
+    return "暂无提醒";
+  }
+
+  const date = new Date(nextTriggerAt);
+  if (Number.isNaN(date.getTime())) {
+    return "暂无提醒";
+  }
+
+  return new Intl.DateTimeFormat("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function createHealthPluginSummary(state: AppState, instanceId: string) {
+  const rules = state.healthReminderRules.filter((rule) => rule.pluginInstanceId === instanceId);
+  const enabledRules = rules.filter((rule) => rule.enabled);
+  const nextRule =
+    enabledRules
+      .filter((rule) => rule.nextTriggerAt)
+      .sort((left, right) => {
+        return new Date(left.nextTriggerAt ?? 0).getTime() - new Date(right.nextTriggerAt ?? 0).getTime();
+      })[0] ?? null;
+
+  if (!nextRule) {
+    return {
+      title: enabledRules.length > 0 ? "等待下一次计算" : "还没有启用提醒",
+      subtitle: `${enabledRules.length} 条已启用`,
+    };
+  }
+
+  return {
+    title: `下一次 ${formatHealthSummaryTime(nextRule.nextTriggerAt)} · ${nextRule.title}`,
+    subtitle: `${enabledRules.length} 条已启用`,
   };
 }
 
@@ -154,6 +188,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const pendingFocusRef = useRef<{ opener: HTMLElement | null; fallback: HTMLElement | null } | null>(null);
   const focusFrameRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const appStateRef = useRef<AppState | null>(null);
   const ready = appState !== null;
   const modalOpen = drawerOpen || settingsOpen;
 
@@ -173,6 +208,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       disposed = true;
     };
   }, [platform]);
+
+  useEffect(() => {
+    appStateRef.current = appState;
+  }, [appState]);
 
   useEffect(() => {
     const workbenchElement = workbenchRef.current;
@@ -228,6 +267,104 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
     contentElement.removeAttribute("inert");
   }, [modalOpen]);
+
+  useEffect(() => {
+    let disposed = false;
+    let running = false;
+
+    async function checkHealthReminders() {
+      if (disposed || running) {
+        return;
+      }
+
+      const currentState = appStateRef.current;
+      if (!currentState) {
+        return;
+      }
+
+      const dueRules = currentState.healthReminderRules.filter((rule) => {
+        if (!rule.enabled || !rule.nextTriggerAt) {
+          return false;
+        }
+
+        const triggerTime = new Date(rule.nextTriggerAt).getTime();
+        if (Number.isNaN(triggerTime)) {
+          return false;
+        }
+
+        return Date.now() >= triggerTime;
+      });
+
+      if (dueRules.length === 0) {
+        return;
+      }
+
+      running = true;
+
+      try {
+        const now = new Date();
+        const nowIso = now.toISOString();
+        let healthNotificationsSent = 0;
+        let notificationPermissionFailures = 0;
+
+        for (const rule of dueRules) {
+          try {
+            await platform.sendDesktopNotification({ title: rule.title, body: rule.message });
+            healthNotificationsSent += 1;
+          } catch {
+            notificationPermissionFailures += 1;
+          }
+        }
+
+        const nextState: AppState = {
+          ...currentState,
+          workspace: {
+            ...currentState.workspace,
+            updatedAt: nowIso,
+          },
+          healthReminderRules: currentState.healthReminderRules.map((rule) => {
+            if (!dueRules.some((item) => item.id === rule.id)) {
+              return rule;
+            }
+
+            const nextRule = {
+              ...rule,
+              lastTriggeredAt: nowIso,
+              nextTriggerAt: calculateNextTriggerAt(rule, now),
+              updatedAt: nowIso,
+            };
+
+            return nextRule;
+          }),
+          diagnostics: {
+            ...currentState.diagnostics,
+            healthNotificationsSent:
+              currentState.diagnostics.healthNotificationsSent + healthNotificationsSent,
+            notificationPermissionFailures:
+              currentState.diagnostics.notificationPermissionFailures + notificationPermissionFailures,
+          },
+        };
+
+        if (disposed) {
+          return;
+        }
+
+        appStateRef.current = nextState;
+        void persistState(nextState);
+      } finally {
+        running = false;
+      }
+    }
+
+    const timer = window.setInterval(() => {
+      void checkHealthReminders();
+    }, CHECK_INTERVAL_MS);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [platform]);
 
   useEffect(() => {
     const contentElement = contentRef.current;
@@ -401,6 +538,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
   function persistState(nextState: AppState, feedback?: string) {
     setAppState(nextState);
+    appStateRef.current = nextState;
     const saveTask = saveQueueRef.current
       .catch(() => undefined)
       .then(async () => {
@@ -518,6 +656,28 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
     }
 
     openSettings();
+  }
+
+  function handleHealthReminderRulesChange(instanceId: string, rules: AppState["healthReminderRules"]) {
+    withState((state) => {
+      const nowIso = new Date().toISOString();
+
+      return {
+        ...state,
+        workspace: {
+          ...state.workspace,
+          updatedAt: nowIso,
+        },
+        healthReminderRules: [
+          ...state.healthReminderRules.filter((rule) => rule.pluginInstanceId !== instanceId),
+          ...rules.map((rule) => ({
+            ...rule,
+            pluginInstanceId: instanceId,
+            updatedAt: rule.updatedAt || nowIso,
+          })),
+        ],
+      };
+    }, "已保存提醒");
   }
 
   function handleCardKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
@@ -658,12 +818,18 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
               width={gridWidth}
             >
               {visiblePlugins.map(({ instance }) => {
-                const summary = createPluginSummary(instance.pluginId);
+                const standardSummary = createPluginSummary(instance.pluginId);
+                const healthSummary =
+                  instance.pluginId === "health-reminder" && appState
+                    ? createHealthPluginSummary(appState, instance.instanceId)
+                    : null;
 
                 return (
                   <article
                     aria-label={`${instance.title}卡片`}
-                    className={`plugin-card plugin-card--${summary.accent}`}
+                    className={`plugin-card plugin-card--${
+                      instance.pluginId === "health-reminder" ? "health" : standardSummary.accent
+                    }`}
                     data-workbench-card="true"
                     key={instance.instanceId}
                     onKeyDown={handleCardKeyDown}
@@ -683,7 +849,11 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                       ) : null}
                       <div>
                         <h2>{instance.title}</h2>
-                        <p>{summary.lines[0]}</p>
+                        <p>
+                          {instance.pluginId === "health-reminder"
+                            ? healthSummary?.title ?? "还没有启用提醒"
+                            : standardSummary.lines[0]}
+                        </p>
                       </div>
                     </div>
                     <div className="plugin-card__menu-wrap">
@@ -728,21 +898,35 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                     </div>
                   </div>
 
-                  <div className="plugin-card__body">
-                    <div className="plugin-card__actions">
-                      <button className="ghost-button" data-card-primary-action="true" type="button">
-                        {summary.primary}
-                      </button>
+                  {instance.pluginId === "health-reminder" && appState ? (
+                    <div className="plugin-card__body plugin-card__body--health">
+                      <HealthReminderPlugin
+                        onRulesChange={(rules) =>
+                          handleHealthReminderRulesChange(instance.instanceId, rules)
+                        }
+                        platform={platform}
+                        rules={appState.healthReminderRules.filter(
+                          (rule) => rule.pluginInstanceId === instance.instanceId,
+                        )}
+                      />
                     </div>
-                    <p className="plugin-card__hint">{summary.lines[1]}</p>
-                    <div className="plugin-card__placeholder">
-                      {summary.rows.map((row) => (
-                        <div className="plugin-card__slot" key={row}>
-                          {row}
-                        </div>
-                      ))}
+                  ) : (
+                    <div className="plugin-card__body">
+                      <div className="plugin-card__actions">
+                        <button className="ghost-button" data-card-primary-action="true" type="button">
+                          {standardSummary.primary}
+                        </button>
+                      </div>
+                      <p className="plugin-card__hint">{standardSummary.lines[1]}</p>
+                      <div className="plugin-card__placeholder">
+                        {standardSummary.rows.map((row: string) => (
+                          <div className="plugin-card__slot" key={row}>
+                            {row}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                   </article>
                 );
               })}
