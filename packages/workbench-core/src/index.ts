@@ -47,7 +47,9 @@ function isOverlapping(a: LayoutItem, b: LayoutItem): boolean {
 }
 
 function placeLayoutItem(layout: LayoutItem[], preferred: LayoutItem): LayoutItem {
-  if (layout.every((item) => !isOverlapping(item, preferred))) {
+  const preferredIsWithinGrid =
+    preferred.x >= 0 && preferred.y >= 0 && preferred.x + preferred.w <= GRID_COLUMNS;
+  if (preferredIsWithinGrid && layout.every((item) => !isOverlapping(item, preferred))) {
     return preferred;
   }
 

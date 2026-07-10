@@ -2,7 +2,7 @@
 
 ## 自动化验证
 
-- `npm test`：通过。共 12 个测试文件、101 个测试，0 failed；其中 `apps/desktop` 80 个、`@pwc/plugin-contract` 3 个、`@pwc/storage` 7 个、`@pwc/workbench-core` 11 个。
+- `npm test`：通过。共 12 个测试文件、103 个测试，0 failed；其中 `apps/desktop` 81 个、`@pwc/plugin-contract` 3 个、`@pwc/storage` 7 个、`@pwc/workbench-core` 12 个。
 - `npm run build`：通过。`tsc` 与 Vite 均 exit 0，1843 个模块完成转换；产物位于 `apps/desktop/dist/`。
 - `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`：未执行测试。命令 exit 127，当前环境报错 `command not found: cargo`，因此 Rust 的 4 个测试没有运行。
 - `npm run tauri --workspace apps/desktop -- build`：失败。Tauri CLI 因无法执行 `cargo metadata` 而 exit 1；未生成 `apps/desktop/src-tauri/target/release/bundle/macos/Personal Work Console.app`。

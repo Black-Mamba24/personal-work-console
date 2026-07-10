@@ -32,6 +32,24 @@ describe("reminderEngine", () => {
     });
   });
 
+  it("错过的固定时间提醒重排到下一次本地时间且不标记为已触发", () => {
+    const createdAt = new Date(2026, 6, 10, 10, 0, 0, 0);
+    const resumedAt = new Date(2026, 6, 10, 20, 0, 0, 0);
+    const rule = createFixedTimeRule(
+      { title: "复盘", message: "收尾", fixedTime: "18:30", enabled: true },
+      createdAt,
+    );
+
+    const result = rescheduleMissedRules([rule], resumedAt);
+    const nextTriggerAt = new Date(result.rules[0].nextTriggerAt!);
+
+    expect(result.changed).toBe(true);
+    expect(result.rules[0].lastTriggeredAt).toBeNull();
+    expect(nextTriggerAt.getDate()).toBe(resumedAt.getDate() + 1);
+    expect(nextTriggerAt.getHours()).toBe(18);
+    expect(nextTriggerAt.getMinutes()).toBe(30);
+  });
+
   it("尚未到期的提醒保持对象引用不变", () => {
     const rule = createIntervalRule(
       { title: "站起来", message: "活动", intervalMinutes: 45, enabled: true },

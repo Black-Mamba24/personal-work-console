@@ -50,6 +50,31 @@ describe("workbench core", () => {
     });
   });
 
+  it("恢复插件时不会沿用越过 12 列边界的首选位置", () => {
+    const visible = addOrRestorePlugin(
+      addOrRestorePlugin(createEmptyAppState(now), "health-reminder", now),
+      "qr-code-generator",
+      now,
+    );
+    const hidden = removePluginFromWorkbench(visible, "qr-code-generator-main", later);
+    const withOutOfBoundsPreference = {
+      ...hidden,
+      pluginInstances: hidden.pluginInstances.map((instance) =>
+        instance.instanceId === "qr-code-generator-main" && instance.lastLayout
+          ? { ...instance, lastLayout: { ...instance.lastLayout, x: 10, y: 0 } }
+          : instance,
+      ),
+    };
+
+    const restored = addOrRestorePlugin(withOutOfBoundsPreference, "qr-code-generator", later);
+    const restoredLayout = restored.layout.find(
+      (item) => item.instanceId === "qr-code-generator-main",
+    );
+
+    expect(restoredLayout).toMatchObject({ x: 8, y: 0, w: 4 });
+    expect(restoredLayout!.x + restoredLayout!.w).toBeLessThanOrEqual(12);
+  });
+
   it("已显示插件不会重复创建第二个实例", () => {
     const first = addOrRestorePlugin(createEmptyAppState(now), "json-tools", now);
     const second = addOrRestorePlugin(first, "json-tools", now);
