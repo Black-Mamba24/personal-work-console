@@ -12,7 +12,7 @@
    - 状态：已实现；自动化、Rust、Tauri `.app` 构建和启动已通过，真实剪贴板、通知与睡眠/退出等交互仍受辅助访问限制
 3. [Change 0003：文档迭代结构](changes/0003-document-iteration-structure/README.md)
    - 父迭代：`0002-native-reliability-hardening`
-   - 状态：实施中；文档迁移验收 review 待 Task 5 生成
+   - 状态：迁移完成；验收结果见[文档迭代目录验收记录](changes/0003-document-iteration-structure/superpowers/reviews/document-iteration-acceptance.md)
 
 ## 当前有效 PRD
 

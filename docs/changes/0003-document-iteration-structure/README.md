@@ -2,7 +2,7 @@
 
 - Change ID：`0003-document-iteration-structure`
 - 父迭代：[Change 0002：MVP 原生可靠性修复](../0002-native-reliability-hardening/README.md)
-- 状态：实施中；文档迁移验收 review 待 Task 5 生成
+- 状态：迁移完成，验收结果见 review
 - 类型：工程流程与文档治理，不改变产品行为
 
 ## 目标
@@ -27,14 +27,14 @@
 - [文档迭代治理 PRD](prd/document-iteration-prd.md)
 - [文档迭代目录技术规格](superpowers/specs/document-iteration-structure.md)
 - [文档迭代目录迁移实施计划](superpowers/plans/document-iteration-migration.md)
-- 验收 review：`superpowers/reviews/document-iteration-acceptance.md`（待 Task 5 生成）
+- [文档迭代目录验收记录](superpowers/reviews/document-iteration-acceptance.md)
 
-spec、plan 和待生成的 review 均归属于本 change，不从历史 change 复制。
+spec、plan 和 review 均归属于本 change，不从历史 change 复制。
 
 ## 实现与验收
 
-实施分支为 `codex/document-iteration-structure`。当前已建立 Change 0003 的完整产品 PRD 快照和根文档索引；仓库路由更新与旧活动引用清理属于 Task 4，完整迁移验收及 review 属于 Task 5。
+实施分支为 `codex/document-iteration-structure`。文档迁移、仓库路由更新、旧活动引用清理和完整迁移验收均已完成；fresh verification 与未覆盖项见[文档迭代目录验收记录](superpowers/reviews/document-iteration-acceptance.md)。
 
 ## 剩余风险
 
-Task 4 和 Task 5 尚未完成，因此当前不能声明整个文档迁移已完成；最终结构、全部 Markdown 链接、修改范围和历史快照独立性仍需在 Task 5 记录 fresh verification。
+本次文档迁移门禁未发现结构、链接、快照独立性或修改范围风险。Task 5 未重新运行产品测试、构建或原生交互验收，也未检查客户端运行状态；这些未覆盖项及扫描边界见验收记录，客户端保持运行状态由控制器在合并与发布前最终复核。
