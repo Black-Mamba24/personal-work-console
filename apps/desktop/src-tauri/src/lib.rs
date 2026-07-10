@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -24,11 +25,22 @@ fn load_app_state_from_path(path: &Path) -> Result<Option<String>, String> {
         .map_err(|error| error.to_string())
 }
 
+fn temporary_data_file_path(path: &Path) -> PathBuf {
+    path.with_extension("json.tmp")
+}
+
 fn save_app_state_to_path(path: &Path, state_json: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    fs::write(path, state_json).map_err(|error| error.to_string())
+
+    let temp_path = temporary_data_file_path(path);
+    let mut temp_file = fs::File::create(&temp_path).map_err(|error| error.to_string())?;
+    temp_file
+        .write_all(state_json.as_bytes())
+        .map_err(|error| error.to_string())?;
+    temp_file.sync_all().map_err(|error| error.to_string())?;
+    fs::rename(&temp_path, path).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -66,6 +78,7 @@ pub fn run() {
 mod tests {
     use super::{
         data_file_path_from_dir, load_app_state_from_path, save_app_state_to_path,
+        temporary_data_file_path,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -115,8 +128,19 @@ mod tests {
             load_app_state_from_path(&path).expect("应读回已保存状态"),
             Some(state_json.to_string())
         );
+        let temp_path = path.with_extension("json.tmp");
+        assert!(!temp_path.exists(), "成功替换后不应留下临时文件");
 
         fs::remove_dir_all(dir).expect("应清理测试目录");
+    }
+
+    #[test]
+    fn temporary_state_file_uses_json_tmp_extension() {
+        let path = PathBuf::from("/tmp/app-state.json");
+        assert_eq!(
+            temporary_data_file_path(&path),
+            PathBuf::from("/tmp/app-state.json.tmp")
+        );
     }
 
     #[test]

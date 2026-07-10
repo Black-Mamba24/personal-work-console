@@ -136,6 +136,26 @@ describe("WorkbenchPage", () => {
     expect(saveAppState).not.toHaveBeenCalled();
   });
 
+  it("保存失败时展示错误并用最新状态重试", async () => {
+    const saveAppState = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("disk full"))
+      .mockResolvedValueOnce(undefined);
+
+    render(<WorkbenchPage platform={bridge({ saveAppState })} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("更改尚未保存");
+    await userEvent.click(screen.getByRole("button", { name: "重试保存" }));
+
+    await waitFor(() => expect(screen.queryByText("更改尚未保存")).not.toBeInTheDocument());
+    expect(saveAppState).toHaveBeenCalledTimes(2);
+    expect(saveAppState.mock.calls[1]?.[0].pluginInstances).toHaveLength(1);
+  });
+
   it("通知发送失败时记录权限失败次数且不增加成功次数，并保持当前规则重排语义", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-09T10:00:00.000Z"));

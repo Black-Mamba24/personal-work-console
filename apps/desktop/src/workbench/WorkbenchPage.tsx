@@ -185,6 +185,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const [editingLayout, setEditingLayout] = useState(false);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [dataFilePath, setDataFilePath] = useState<string | null>(null);
   const [notificationPermissionStatus, setNotificationPermissionStatus] =
     useState<NotificationPermissionStatus | null>(null);
@@ -555,20 +556,37 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       }));
   }, [appState]);
 
-  function persistState(nextState: AppState, feedback?: string) {
-    setAppState(nextState);
-    appStateRef.current = nextState;
+  function enqueueStateSave(nextState: AppState, feedback?: string): Promise<void> {
     const saveTask = saveQueueRef.current
       .catch(() => undefined)
       .then(async () => {
-        await platform.saveAppState(nextState);
-        if (feedback) {
-          setToastMessage(feedback);
+        try {
+          await platform.saveAppState(nextState);
+          setPersistenceError(null);
+          if (feedback) {
+            setToastMessage(feedback);
+          }
+        } catch (error) {
+          setPersistenceError("更改尚未保存，请检查本地数据路径后重试。");
+          throw error;
         }
       });
 
     saveQueueRef.current = saveTask.catch(() => undefined);
-    void saveTask.catch(() => undefined);
+    return saveTask;
+  }
+
+  function persistState(nextState: AppState, feedback?: string) {
+    setAppState(nextState);
+    appStateRef.current = nextState;
+    void enqueueStateSave(nextState, feedback).catch(() => undefined);
+  }
+
+  function retryPersistState() {
+    const currentState = appStateRef.current;
+    if (currentState) {
+      void enqueueStateSave(currentState, "已保存").catch(() => undefined);
+    }
   }
 
   function withState(updater: (state: AppState) => AppState, feedback?: string) {
@@ -823,6 +841,15 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
             </button>
           </div>
         </header>
+
+        {persistenceError ? (
+          <div className="persistence-error" role="alert">
+            <span>{persistenceError}</span>
+            <button className="secondary-button" onClick={retryPersistState} type="button">
+              重试保存
+            </button>
+          </div>
+        ) : null}
 
         <section aria-label="工作台" className="workbench" ref={workbenchRef} tabIndex={-1}>
           {appState === null ? (

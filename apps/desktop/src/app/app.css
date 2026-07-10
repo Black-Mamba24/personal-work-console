@@ -83,6 +83,17 @@ code {
   gap: 12px;
 }
 
+.persistence-error {
+  align-items: center;
+  background: #fff4f2;
+  border: 1px solid #d45a4c;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 0 24px 12px;
+  padding: 10px 12px;
+}
+
 .primary-button,
 .secondary-button,
 .ghost-button,
