@@ -38,6 +38,18 @@ describe("workbench core", () => {
     expect(state.diagnostics.pluginInstancesAdded).toBe(1);
   });
 
+  it("恢复插件时选择最近的不重叠位置而不是布局底部", () => {
+    let state = createEmptyAppState(now);
+    state = addOrRestorePlugin(state, "health-reminder", now);
+    state = addOrRestorePlugin(state, "json-tools", now);
+    state = addOrRestorePlugin(state, "qr-code-generator", now);
+
+    expect(state.layout.find((item) => item.instanceId === "qr-code-generator-main")).toMatchObject({
+      x: 4,
+      y: 0,
+    });
+  });
+
   it("已显示插件不会重复创建第二个实例", () => {
     const first = addOrRestorePlugin(createEmptyAppState(now), "json-tools", now);
     const second = addOrRestorePlugin(first, "json-tools", now);

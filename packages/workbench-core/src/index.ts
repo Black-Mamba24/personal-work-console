@@ -6,6 +6,8 @@ import {
 } from "@pwc/plugin-contract";
 import type { AppState } from "@pwc/storage";
 
+const GRID_COLUMNS = 12;
+
 function createLayoutItem(
   instanceId: string,
   pluginId: PluginId,
@@ -49,11 +51,27 @@ function placeLayoutItem(layout: LayoutItem[], preferred: LayoutItem): LayoutIte
     return preferred;
   }
 
-  return {
-    ...preferred,
-    x: 0,
-    y: getBottom(layout),
-  };
+  const maxX = Math.max(0, GRID_COLUMNS - preferred.w);
+  const maxY = getBottom(layout);
+  let best: LayoutItem | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+
+  for (let y = 0; y <= maxY; y += 1) {
+    for (let x = 0; x <= maxX; x += 1) {
+      const candidate = { ...preferred, x, y };
+      if (layout.some((item) => isOverlapping(item, candidate))) {
+        continue;
+      }
+
+      const distance = Math.abs(x - preferred.x) + Math.abs(y - preferred.y);
+      if (distance < bestDistance) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+  }
+
+  return best ?? { ...preferred, x: 0, y: maxY };
 }
 
 function updateWorkspace(state: AppState, nowIso: string): AppState["workspace"] {
