@@ -2,7 +2,7 @@
 
 ## 自动化验证
 
-- `npm test`：通过。`apps/desktop` 9 个测试文件、61 个测试通过；`@pwc/plugin-contract` 3 个测试通过；`@pwc/storage` 2 个测试通过；`@pwc/workbench-core` 10 个测试通过。
+- `npm test`：通过。`apps/desktop` 9 个测试文件、68 个测试通过；`@pwc/plugin-contract` 3 个测试通过；`@pwc/storage` 2 个测试通过；`@pwc/workbench-core` 10 个测试通过。
 - `npm run build`：通过。前端生产构建完成，输出 `apps/desktop/dist/`。
 - `npm run tauri --workspace apps/desktop -- build`：通过。当前配置已收窄为仅产出 `apps/desktop/src-tauri/target/release/bundle/macos/Personal Work Console.app`。本次修复前，fresh verification 证明默认 DMG 阶段会在 `hdiutil detach` 时因 `资源忙` 失败，因此 `.dmg` 不再作为 MVP 验收前置。
 

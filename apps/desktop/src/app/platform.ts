@@ -34,6 +34,12 @@ export interface PlatformBridge {
   writeClipboard(text: string): Promise<void>;
 }
 
+function getWindowNotificationPermission(): NotificationPermission | undefined {
+  return typeof window !== "undefined" && "Notification" in window
+    ? window.Notification.permission
+    : undefined;
+}
+
 export function createTauriPlatformBridge(): PlatformBridge {
   return {
     async loadAppState() {
@@ -48,14 +54,18 @@ export function createTauriPlatformBridge(): PlatformBridge {
     },
     async getNotificationPermissionStatus() {
       const granted = await isPermissionGranted();
-      const permission =
-        typeof window !== "undefined" && "Notification" in window
-          ? window.Notification.permission
-          : undefined;
-
-      return resolveNotificationPermissionStatus(granted, permission);
+      return resolveNotificationPermissionStatus(granted, getWindowNotificationPermission());
     },
     async sendDesktopNotification(payload) {
+      const permissionStatus = resolveNotificationPermissionStatus(
+        await isPermissionGranted(),
+        getWindowNotificationPermission(),
+      );
+
+      if (permissionStatus !== "granted") {
+        throw new Error("Desktop notification permission is not granted.");
+      }
+
       sendNotification({ title: payload.title, body: payload.body });
     },
     async writeClipboard(text) {

@@ -56,4 +56,33 @@ describe("JsonToolsPlugin", () => {
     expect(paneLabels?.[0]).toHaveTextContent("JSON 输入");
     expect(paneLabels?.[1]).toHaveTextContent("JSON 输出");
   });
+
+  it("仅在转换成功时触发对应回调", async () => {
+    const onFormatSuccess = vi.fn();
+    const onCompressSuccess = vi.fn();
+
+    render(
+      <JsonToolsPlugin
+        onCompressSuccess={onCompressSuccess}
+        onFormatSuccess={onFormatSuccess}
+        platform={bridge()}
+      />,
+    );
+
+    const input = screen.getByLabelText("JSON 输入");
+
+    fireEvent.change(input, { target: { value: '{"name":"pwc"}' } });
+    await userEvent.click(screen.getByRole("button", { name: "格式化" }));
+    expect(onFormatSuccess).toHaveBeenCalledTimes(1);
+    expect(onCompressSuccess).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "{bad" } });
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+    expect(onFormatSuccess).toHaveBeenCalledTimes(1);
+    expect(onCompressSuccess).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '{"name":"pwc"}' } });
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+    expect(onCompressSuccess).toHaveBeenCalledTimes(1);
+  });
 });

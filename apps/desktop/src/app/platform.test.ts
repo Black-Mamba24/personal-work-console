@@ -70,4 +70,30 @@ describe("createTauriPlatformBridge", () => {
     await expect(bridge.getNotificationPermissionStatus()).resolves.toBe("denied");
     expect(requestPermission).not.toHaveBeenCalled();
   });
+
+  it("发送通知前若权限不是 granted 则拒绝并且不调用底层通知 API", async () => {
+    isPermissionGranted.mockResolvedValue(false);
+    setNotificationPermission("default");
+
+    const bridge = createTauriPlatformBridge();
+
+    await expect(
+      bridge.sendDesktopNotification({ title: "站起来", body: "喝水走动" }),
+    ).rejects.toThrow("Desktop notification permission is not granted.");
+    expect(sendNotification).not.toHaveBeenCalled();
+  });
+
+  it("底层同步抛错时透传为 rejected Promise", async () => {
+    isPermissionGranted.mockResolvedValue(true);
+    setNotificationPermission("granted");
+    sendNotification.mockImplementation(() => {
+      throw new Error("sync failure");
+    });
+
+    const bridge = createTauriPlatformBridge();
+
+    await expect(
+      bridge.sendDesktopNotification({ title: "站起来", body: "喝水走动" }),
+    ).rejects.toThrow("sync failure");
+  });
 });

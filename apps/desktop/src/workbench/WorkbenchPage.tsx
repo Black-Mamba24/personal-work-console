@@ -692,6 +692,28 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
     }, "已保存提醒");
   }
 
+  function incrementDiagnosticCounter(counter: keyof AppState["diagnostics"]) {
+    const currentState = appStateRef.current;
+    if (!currentState) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextState: AppState = {
+      ...currentState,
+      workspace: {
+        ...currentState.workspace,
+        updatedAt: nowIso,
+      },
+      diagnostics: {
+        ...currentState.diagnostics,
+        [counter]: currentState.diagnostics[counter] + 1,
+      } as AppState["diagnostics"],
+    };
+
+    void persistState(nextState);
+  }
+
   function handleCardKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
     if (event.key !== "Enter" || event.target !== event.currentTarget) {
       return;
@@ -928,11 +950,19 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                     </div>
                   ) : instance.pluginId === "json-tools" ? (
                     <div className="plugin-card__body plugin-card__body--json">
-                      <JsonToolsPlugin platform={platform} />
+                      <JsonToolsPlugin
+                        onCompressSuccess={() => incrementDiagnosticCounter("jsonCompressOperations")}
+                        onFormatSuccess={() => incrementDiagnosticCounter("jsonFormatOperations")}
+                        platform={platform}
+                      />
                     </div>
                   ) : instance.pluginId === "qr-code-generator" ? (
                     <div className="plugin-card__body plugin-card__body--qr">
-                      <QrCodePlugin platform={platform} />
+                      <QrCodePlugin
+                        onDecodeSuccess={() => incrementDiagnosticCounter("qrDecodeOperations")}
+                        onGenerateSuccess={() => incrementDiagnosticCounter("qrGenerateOperations")}
+                        platform={platform}
+                      />
                     </div>
                   ) : (
                     <div className="plugin-card__body">

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createEmptyAppState } from "@pwc/storage";
+import { createQrDataUrl, decodeQrFromImageData } from "../plugins/qr/qrTools";
 import { WorkbenchPage } from "./WorkbenchPage";
 import type { PlatformBridge } from "../app/platform";
 
@@ -16,12 +17,25 @@ const resizeObserverState = vi.hoisted(() => ({
   observe: vi.fn(),
 }));
 
+vi.mock("../plugins/qr/qrTools", async () => {
+  const actual = await vi.importActual<typeof import("../plugins/qr/qrTools")>("../plugins/qr/qrTools");
+
+  return {
+    ...actual,
+    createQrDataUrl: vi.fn(),
+    decodeQrFromImageData: vi.fn(),
+  };
+});
+
 vi.mock("react-grid-layout", () => ({
   default: ({ children, ...props }: ComponentProps<"div"> & { children?: ReactNode }) => {
     gridLayoutProps.current = props;
     return <div data-testid="grid-layout">{children}</div>;
   },
 }));
+
+const createQrDataUrlMock = vi.mocked(createQrDataUrl);
+const decodeQrFromImageDataMock = vi.mocked(decodeQrFromImageData);
 
 function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
   return {
@@ -44,7 +58,157 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function getLatestSavedState(saveAppState: ReturnType<typeof vi.fn>) {
+  const saveCalls = saveAppState.mock.calls as unknown as Array<[ReturnType<typeof createEmptyAppState>]>;
+  const latestCall = saveCalls[saveCalls.length - 1];
+
+  if (!latestCall) {
+    throw new Error("缺少保存状态");
+  }
+
+  return latestCall[0];
+}
+
+class MockFileReader {
+  result: string | ArrayBuffer | null = null;
+  private listeners = new Map<string, Set<() => void>>();
+
+  addEventListener(type: string, listener: () => void) {
+    const current = this.listeners.get(type) ?? new Set<() => void>();
+    current.add(listener);
+    this.listeners.set(type, current);
+  }
+
+  readAsDataURL() {
+    this.result = "data:image/png;base64,mock-qr";
+    queueMicrotask(() => {
+      this.listeners.get("load")?.forEach((listener) => listener());
+    });
+  }
+}
+
+class MockImage {
+  naturalWidth = 120;
+  naturalHeight = 120;
+  private listeners = new Map<string, Set<() => void>>();
+
+  addEventListener(type: string, listener: () => void) {
+    const current = this.listeners.get(type) ?? new Set<() => void>();
+    current.add(listener);
+    this.listeners.set(type, current);
+  }
+
+  set src(_value: string) {
+    queueMicrotask(() => {
+      this.listeners.get("load")?.forEach((listener) => listener());
+    });
+  }
+}
+
+const qrImageData = {
+  data: new Uint8ClampedArray(4),
+  width: 120,
+  height: 120,
+} as ImageData;
+
+const qrCanvasContext = {
+  drawImage: vi.fn(),
+  getImageData: vi.fn(() => qrImageData),
+};
+
 describe("WorkbenchPage", () => {
+  it("通知发送失败时记录权限失败次数且不增加成功次数，并保持当前规则重排语义", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-09T10:00:00.000Z"));
+
+    try {
+      const initialState = createEmptyAppState("2026-07-09T09:00:00.000Z");
+      initialState.pluginInstances = [
+        {
+          instanceId: "health-reminder-main",
+          pluginId: "health-reminder",
+          title: "健康提醒",
+          enabled: true,
+          visibleOnWorkbench: true,
+          config: {},
+          lastLayout: {
+            instanceId: "health-reminder-main",
+            x: 0,
+            y: 0,
+            w: 4,
+            h: 3,
+            minW: 3,
+            minH: 2,
+            maxW: 8,
+            maxH: 8,
+          },
+          createdAt: "2026-07-09T09:00:00.000Z",
+          updatedAt: "2026-07-09T09:00:00.000Z",
+        },
+      ];
+      initialState.layout = [
+        {
+          instanceId: "health-reminder-main",
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 3,
+          minW: 3,
+          minH: 2,
+          maxW: 8,
+          maxH: 8,
+        },
+      ];
+      initialState.healthReminderRules = [
+        {
+          id: "rule-1",
+          pluginInstanceId: "health-reminder-main",
+          enabled: true,
+          mode: "interval",
+          title: "站起来",
+          message: "喝水走动",
+          intervalMinutes: 45,
+          fixedTime: null,
+          lastTriggeredAt: null,
+          nextTriggerAt: "2026-07-09T10:00:00.000Z",
+          createdAt: "2026-07-09T09:00:00.000Z",
+          updatedAt: "2026-07-09T09:00:00.000Z",
+        },
+      ];
+
+      const sendDesktopNotification = vi.fn(async () => {
+        throw new Error("not granted");
+      });
+      const saveAppState = vi.fn(async () => undefined);
+      const platform = bridge({
+        loadAppState: vi.fn(async () => initialState),
+        saveAppState,
+        sendDesktopNotification,
+      });
+
+      render(<WorkbenchPage platform={platform} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
+
+      const state = getLatestSavedState(saveAppState);
+      expect(state.diagnostics.healthNotificationsSent).toBe(0);
+      expect(state.diagnostics.notificationPermissionFailures).toBe(1);
+      expect(state.healthReminderRules[0]).toMatchObject({
+        lastTriggeredAt: "2026-07-09T10:00:30.000Z",
+        nextTriggerAt: "2026-07-09T10:45:30.000Z",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("健康提醒到期后只通知一次，并基于当前时间重算下一次触发", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-09T10:00:00.000Z"));
@@ -125,16 +289,7 @@ describe("WorkbenchPage", () => {
       expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
       expect(sendDesktopNotification).toHaveBeenCalledWith({ title: "站起来", body: "喝水走动" });
 
-      const saveCalls = saveAppState.mock.calls as unknown as Array<
-        [ReturnType<typeof createEmptyAppState>]
-      >;
-      const latestCall = saveCalls[saveCalls.length - 1];
-      expect(latestCall).toBeDefined();
-      if (!latestCall) {
-        throw new Error("缺少保存状态");
-      }
-
-      const latestSavedState = latestCall[0];
+      const latestSavedState = getLatestSavedState(saveAppState);
       expect(latestSavedState.healthReminderRules[0]).toMatchObject({
         lastTriggeredAt: "2026-07-09T10:00:30.000Z",
         nextTriggerAt: "2026-07-09T10:45:30.000Z",
@@ -683,6 +838,92 @@ describe("WorkbenchPage", () => {
 
     expect(screen.getByText(/JSON 解析失败/)).toBeInTheDocument();
     expect(output).toHaveValue('{\n  "name": "pwc"\n}');
+  });
+
+  it("JSON 操作成功后通过 Workbench 持久化诊断计数，失败时不递增", async () => {
+    const saveAppState = vi.fn(async () => undefined);
+    render(<WorkbenchPage platform={bridge({ saveAppState })} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    const input = screen.getByLabelText("JSON 输入");
+
+    fireEvent.change(input, { target: { value: '{"name":"pwc"}' } });
+    await userEvent.click(screen.getByRole("button", { name: "格式化" }));
+    expect(getLatestSavedState(saveAppState).diagnostics).toMatchObject({
+      jsonFormatOperations: 1,
+      jsonCompressOperations: 0,
+    });
+
+    fireEvent.change(input, { target: { value: "{bad" } });
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+    expect(getLatestSavedState(saveAppState).diagnostics).toMatchObject({
+      jsonFormatOperations: 1,
+      jsonCompressOperations: 0,
+    });
+
+    fireEvent.change(input, { target: { value: '{"name":"pwc"}' } });
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+    expect(getLatestSavedState(saveAppState).diagnostics).toMatchObject({
+      jsonFormatOperations: 1,
+      jsonCompressOperations: 1,
+    });
+  });
+
+  it("二维码生成和解码成功后通过 Workbench 持久化诊断计数", async () => {
+    createQrDataUrlMock.mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,mock-generated" });
+    decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "hello" });
+    vi.stubGlobal("FileReader", MockFileReader as unknown as typeof FileReader);
+    vi.stubGlobal("Image", MockImage as unknown as typeof Image);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      qrCanvasContext as unknown as CanvasRenderingContext2D,
+    );
+    qrCanvasContext.drawImage.mockClear();
+    qrCanvasContext.getImageData.mockClear();
+
+    try {
+      const saveAppState = vi.fn(async () => undefined);
+      render(<WorkbenchPage platform={bridge({ saveAppState })} />);
+
+      await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+      await userEvent.click(screen.getByRole("button", { name: "添加 二维码生成器" }));
+      await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+      fireEvent.change(screen.getByLabelText("二维码内容"), {
+        target: { value: "https://example.com" },
+      });
+
+      expect(await screen.findByAltText("二维码预览")).toBeInTheDocument();
+      await waitFor(() =>
+        expect(getLatestSavedState(saveAppState).diagnostics.qrGenerateOperations).toBe(1),
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "解码" }));
+
+      const uploadPane = document.querySelector(".qr-plugin__upload-pane");
+      if (!(uploadPane instanceof HTMLElement)) {
+        throw new Error("缺少二维码上传 pane");
+      }
+
+      const fileInput = uploadPane.querySelector(".qr-plugin__file-input");
+      if (!(fileInput instanceof HTMLInputElement)) {
+        throw new Error("缺少二维码文件输入");
+      }
+
+      const file = new File(["png"], "hello.png", { type: "image/png" });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      expect(await screen.findByDisplayValue("hello")).toBeInTheDocument();
+      expect(getLatestSavedState(saveAppState).diagnostics).toMatchObject({
+        qrGenerateOperations: 1,
+        qrDecodeOperations: 1,
+      });
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("⌘1 会把焦点送回工作台中的第一个卡片", async () => {

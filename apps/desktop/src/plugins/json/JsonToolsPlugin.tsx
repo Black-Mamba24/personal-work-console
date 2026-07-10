@@ -4,14 +4,23 @@ import { compressJson, formatJson } from "./jsonTools";
 
 type JsonToolsPluginProps = {
   platform: PlatformBridge;
+  onFormatSuccess?: () => void;
+  onCompressSuccess?: () => void;
 };
 
-export function JsonToolsPlugin({ platform }: JsonToolsPluginProps) {
+export function JsonToolsPlugin({
+  platform,
+  onFormatSuccess,
+  onCompressSuccess,
+}: JsonToolsPluginProps) {
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  function handleTransform(transform: (value: string) => ReturnType<typeof formatJson>) {
+  function handleTransform(
+    transform: (value: string) => ReturnType<typeof formatJson>,
+    onSuccess?: () => void,
+  ) {
     const result = transform(input);
     if (!result.ok) {
       setError(result.error);
@@ -20,6 +29,7 @@ export function JsonToolsPlugin({ platform }: JsonToolsPluginProps) {
 
     setOutput(result.output);
     setError(null);
+    onSuccess?.();
   }
 
   function handleCopyOutput() {
@@ -36,12 +46,16 @@ export function JsonToolsPlugin({ platform }: JsonToolsPluginProps) {
         <button
           className="ghost-button"
           data-card-primary-action="true"
-          onClick={() => handleTransform(formatJson)}
+          onClick={() => handleTransform(formatJson, onFormatSuccess)}
           type="button"
         >
           格式化
         </button>
-        <button className="ghost-button" onClick={() => handleTransform(compressJson)} type="button">
+        <button
+          className="ghost-button"
+          onClick={() => handleTransform(compressJson, onCompressSuccess)}
+          type="button"
+        >
           压缩
         </button>
         <button

@@ -9,6 +9,8 @@ import {
 
 type QrCodePluginProps = {
   platform: PlatformBridge;
+  onGenerateSuccess?: () => void;
+  onDecodeSuccess?: () => void;
 };
 
 type QrMode = "generate" | "decode";
@@ -73,7 +75,11 @@ async function readImageData(file: File): Promise<{ imageData: ImageData; imageU
   };
 }
 
-export function QrCodePlugin({ platform }: QrCodePluginProps) {
+export function QrCodePlugin({
+  platform,
+  onGenerateSuccess,
+  onDecodeSuccess,
+}: QrCodePluginProps) {
   const [mode, setMode] = useState<QrMode>("generate");
   const [input, setInput] = useState("");
   const [generateResult, setGenerateResult] = useState<QrGenerateResult | null>(null);
@@ -84,7 +90,12 @@ export function QrCodePlugin({ platform }: QrCodePluginProps) {
   const [dragActive, setDragActive] = useState(false);
   const generateSequenceRef = useRef(0);
   const decodeSequenceRef = useRef(0);
+  const onGenerateSuccessRef = useRef(onGenerateSuccess);
   const decodeInputId = useId();
+
+  useEffect(() => {
+    onGenerateSuccessRef.current = onGenerateSuccess;
+  }, [onGenerateSuccess]);
 
   useEffect(() => {
     const currentSequence = generateSequenceRef.current + 1;
@@ -102,6 +113,9 @@ export function QrCodePlugin({ platform }: QrCodePluginProps) {
       }
 
       setGenerateResult(result);
+      if (result.ok) {
+        onGenerateSuccessRef.current?.();
+      }
     })();
   }, [input]);
 
@@ -163,6 +177,7 @@ export function QrCodePlugin({ platform }: QrCodePluginProps) {
 
         setDecodeResult(result);
         setDecodeError(null);
+        onDecodeSuccess?.();
       } catch {
         if (decodeSequenceRef.current !== currentSequence) {
           return;

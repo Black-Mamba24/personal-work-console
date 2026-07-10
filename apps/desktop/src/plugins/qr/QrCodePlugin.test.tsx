@@ -3,17 +3,19 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformBridge } from "../../app/platform";
 import { QrCodePlugin } from "./QrCodePlugin";
-import { decodeQrFromImageData } from "./qrTools";
+import { createQrDataUrl, decodeQrFromImageData } from "./qrTools";
 
 vi.mock("./qrTools", async () => {
   const actual = await vi.importActual<typeof import("./qrTools")>("./qrTools");
 
   return {
     ...actual,
+    createQrDataUrl: vi.fn(),
     decodeQrFromImageData: vi.fn(),
   };
 });
 
+const createQrDataUrlMock = vi.mocked(createQrDataUrl);
 const decodeQrFromImageDataMock = vi.mocked(decodeQrFromImageData);
 
 function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
@@ -77,7 +79,9 @@ const canvasContext = {
 
 describe("QrCodePlugin", () => {
   beforeEach(() => {
+    createQrDataUrlMock.mockReset();
     decodeQrFromImageDataMock.mockReset();
+    createQrDataUrlMock.mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,mock-generated" });
     vi.stubGlobal("FileReader", MockFileReader as unknown as typeof FileReader);
     vi.stubGlobal("Image", MockImage as unknown as typeof Image);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
@@ -143,5 +147,41 @@ describe("QrCodePlugin", () => {
     expect(decodeQrFromImageDataMock).toHaveBeenCalledWith(imageData);
     expect(canvasContext.drawImage).toHaveBeenCalledTimes(1);
     expect(canvasContext.getImageData).toHaveBeenCalledWith(0, 0, 120, 120);
+  });
+
+  it("仅在生成和解码成功时触发对应回调", async () => {
+    const onGenerateSuccess = vi.fn();
+    const onDecodeSuccess = vi.fn();
+    decodeQrFromImageDataMock.mockReturnValue({ ok: false, text: null, error: "未识别到二维码" });
+
+    render(
+      <QrCodePlugin
+        onDecodeSuccess={onDecodeSuccess}
+        onGenerateSuccess={onGenerateSuccess}
+        platform={bridge()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("二维码内容"), { target: { value: "https://example.com" } });
+    expect(await screen.findByAltText("二维码预览")).toBeInTheDocument();
+    expect(onGenerateSuccess).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+
+    const uploadPane = document.querySelector(".qr-plugin__upload-pane");
+    if (!(uploadPane instanceof HTMLElement)) {
+      throw new Error("缺少二维码上传 pane");
+    }
+
+    const fileInput = uploadPane.querySelector(".qr-plugin__file-input");
+    if (!(fileInput instanceof HTMLInputElement)) {
+      throw new Error("缺少二维码文件输入");
+    }
+
+    const file = new File(["png"], "hello.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    expect(await within(uploadPane).findByText("未识别到二维码")).toBeInTheDocument();
+    expect(onDecodeSuccess).not.toHaveBeenCalled();
   });
 });
