@@ -19,6 +19,7 @@
 - 开始新迭代前，必须先分配下一个四位 Change ID，并创建 `docs/changes/<change-id>/`。
 - 从上一 change 复制完整 `prd/` 作为独立快照；只允许在新 change 中修改该快照。
 - 历史 change 的 PRD 不得回写；产品需求变更或勘误必须通过新 change 记录。
+- change 收口时，必须同步当前 change 的 `README.md`、`docs/README.md` 中的迭代索引与当前 PRD 指针，以及本文件“文件路由”中的当前产品 PRD 和插件文档路径；任一项未同步，不得将 change 标记为完成或声称交付完成。
 - 开发代码前，必须使用 Superpowers 工作流产出或更新 spec 文件。
 - spec 默认保存到 `docs/changes/<change-id>/superpowers/specs/`，除非用户明确指定当前 change 内更具体的项目路径。
 - spec、plan 和 review 必须分别归档到当前 change 的 `superpowers/specs/`、`superpowers/plans/` 和 `superpowers/reviews/`，不得复制历史 SDD 产物冒充本次产物。

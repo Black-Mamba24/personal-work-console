@@ -166,6 +166,7 @@ docs/
 - 三个 change 的顺序、父子关系和状态。
 - 当前有效 PRD 入口，指向 Change 0003 的快照。
 - 新 change 的七步 SDD 流程。
+- change 收口时同步当前 change README、根索引中的迭代状态与当前 PRD 指针；任一项未同步时，根索引不得把该 change 标记为完成。
 - 禁止直接在历史 change 修改 PRD 的说明。
 
 根索引不得复制 PRD 正文。
@@ -179,6 +180,7 @@ docs/
 - 历史技术设计与实施计划指向 Change 0001。
 - 原生可靠性 spec、plan 和 review 指向 Change 0002。
 - 增加规则：开始新工作前先创建 change；不得回写历史 change 的 PRD。
+- 增加收口硬约束：必须同步当前 change README、根迭代索引与当前 PRD 指针，以及 `AGENTS.md` 的当前产品 PRD 和插件文件路由；未全部同步不得完成。
 
 ### 8.2 Markdown 内部链接
 
@@ -248,6 +250,7 @@ docs/
 
 - 用户可以从任一 change 目录找到完整 PRD 快照和该迭代 SDD 产物。
 - 未来 change 有单一、明确、可重复的创建流程。
+- 未来 change 未同步当前 README、根迭代索引与当前 PRD 指针、`AGENTS.md` 当前 PRD 和插件文件路由时不能完成收口。
 - 迁移后不存在双事实源或断链。
 - 历史 PRD 不再需要也不允许被未来迭代读取后回写。
 - 产品运行行为和代码零变化。

@@ -12,8 +12,9 @@
 - `find docs/changes -path '*/prd/*' -type l -print`：exit 0，无输出，PRD 快照中没有符号链接。
 - 使用 Python 3.9 标准库 `os.lstat()` 检查文件类型、`st_nlink`、设备号和 inode：exit 0。三份 `mvp-prd.md`、九份插件 PRD 和 Change 0003 的文档治理 PRD共 13 个 Markdown 均为普通文件、非符号链接且 `st_nlink=1`；四组产品 PRD 在三个 change 间的 inode 均不同，没有 hardlink。
 - `diff -qr docs/changes/0001-mvp/prd/plugins docs/changes/0002-native-reliability-hardening/prd/plugins`：exit 0，无输出。
-- `diff -q docs/changes/0002-native-reliability-hardening/prd/mvp-prd.md docs/changes/0003-document-iteration-structure/prd/mvp-prd.md`：exit 0，无输出。
-- `diff -qr docs/changes/0002-native-reliability-hardening/prd/plugins docs/changes/0003-document-iteration-structure/prd/plugins`：exit 0，无输出。由后两条逐字节比较可知，Change 0002 与 Change 0003 的完整产品 PRD 4/4 byte-identical。
+- `diff -U0 docs/changes/0002-native-reliability-hardening/prd/mvp-prd.md docs/changes/0003-document-iteration-structure/prd/mvp-prd.md`：exit 1（预期存在差异）；输出只有第 10 行一个 hunk，唯一内容差异是把基础技术设计从“父迭代 Change 0001”准确说明为“父链中的 Change 0001”。
+- `cmp -s <(sed -n '12,$p' docs/changes/0002-native-reliability-hardening/prd/mvp-prd.md) <(sed -n '12,$p' docs/changes/0003-document-iteration-structure/prd/mvp-prd.md)`：exit 0，产品需求正文逐字节相同。
+- `find docs/changes/0003-document-iteration-structure/prd/plugins -maxdepth 1 -type f -name '*.md' | wc -l`：exit 0，输出 `3`；`diff -qr docs/changes/0002-native-reliability-hardening/prd/plugins docs/changes/0003-document-iteration-structure/prd/plugins`：exit 0，无输出。Change 0002 与 Change 0003 的插件 PRD 3/3 byte-identical。
 
 ## 路径与链接验证
 
@@ -31,9 +32,9 @@
 
 ## 对抗性审查
 
-- 尝试以缺失文件证明“完整 PRD 快照”不成立：逐 change 精确清单检查覆盖 `mvp-prd.md` 与三个插件 PRD，三组均为 4/4；Change 0003 的治理 PRD 不替代完整产品 PRD。
+- 尝试以缺失文件证明“完整 PRD 快照”不成立：逐 change 精确清单检查确认每个 change 均包含 `mvp-prd.md` 与三个插件 PRD；Change 0003 的治理 PRD 不替代完整产品 PRD。
 - 尝试以符号链接、硬链接或共享 inode 证明快照不独立：`find` 与 `os.lstat()` 同时检查文件类型、链接计数和跨 change inode，全部 exit 0。
-- 尝试以内容漂移证明文档治理误改产品需求：Change 0002/0003 产品 PRD 的 `diff -q`/`diff -qr` 均 exit 0，二者 byte-identical。
+- 尝试以内容漂移证明文档治理误改产品需求：Change 0002/0003 的三个插件 PRD 3/3 byte-identical；`mvp-prd.md` 的 `diff -U0` 只显示第 10 行谱系说明差异，且第 12 行起产品需求正文的 `cmp -s` exit 0。
 - 尝试以旧活动路径、断链或双事实源证明路由未收口：旧路径精确白名单、Markdown 链接扫描和旧目录不存在检查共同覆盖，全部 exit 0。
 - 尝试以范围外 diff 证明迁移改变产品：相对实施基线 `060a70b` 的允许范围检查无范围外命中，产品代码与依赖专门检查无输出。
 - 审查发现实施计划只要求更新 Change 0003 README，会使根 `docs/README.md` 继续显示“review 待 Task 5 生成”。控制器已授权 Task 5 对根索引做最小必要收口：只同步 Change 0003 的完成状态和真实 review 链接，不修改索引其他内容。

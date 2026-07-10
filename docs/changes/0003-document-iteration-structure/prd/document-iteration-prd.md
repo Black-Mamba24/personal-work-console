@@ -55,6 +55,7 @@
 - 列出 change 顺序、主题和状态。
 - 指向当前有效 PRD 快照。
 - 说明创建下一 change 的 SDD 流程。
+- 在 change 收口时同步该 change 的状态和当前有效 PRD 指针。
 
 根目录不保留第二份产品 PRD 或 spec，避免双事实源。
 
@@ -128,7 +129,7 @@ docs/
 4. 使用 `writing-plans` 在 `superpowers/plans/` 生成实施计划。
 5. 使用 Superpowers 执行工作流实施；多任务工作优先使用 Subagent-Driven Development。
 6. 在 `superpowers/reviews/` 记录 fresh verification、人工验收和剩余风险。
-7. 更新 change `README.md` 状态；未来迭代不得回写该 change 的 PRD。
+7. 收口时同步当前 change `README.md` 状态、根索引中的迭代状态与当前 PRD 指针，以及 `AGENTS.md` 的当前产品 PRD 和插件文件路由；任一项未同步，不得将 change 标记为完成或声称交付完成。未来迭代不得回写该 change 的 PRD。
 
 ## 8. 范围
 
@@ -152,6 +153,7 @@ docs/
 - 每个 change 均有 README，且 SDD 产物归属正确。
 - 当前有效文档路由明确指向 `0003`。
 - 所有活动 Markdown 链接与 `AGENTS.md` 路由均使用新路径。
+- 创建下一 change 的流程强制在收口时同步当前 change README、根迭代索引与当前 PRD 指针、`AGENTS.md` 当前 PRD 和插件文件路由；未全部同步不得完成。
 - 历史 PRD 不通过链接复用或符号链接共享文件。
 - 旧的 `docs/prd/`、`docs/plugins/`、`docs/superpowers/` 目录不再存在。
 - `apps/`、`packages/` 和产品运行行为零改动。

@@ -34,6 +34,6 @@
 4. 使用 Superpowers `writing-plans` 在同一 change 的 `superpowers/plans/` 生成实施计划。
 5. 使用 Superpowers 执行工作流实施；多任务工作优先使用 Subagent-Driven Development。
 6. 在同一 change 的 `superpowers/reviews/` 记录 fresh verification、人工验收和剩余风险。
-7. 根据真实验收结果更新该 change 的 `README.md` 状态；未来迭代不得回写该 change 的 PRD。
+7. 收口时根据真实验收结果同步当前 change 的 `README.md` 状态、本文档的迭代索引与当前有效 PRD 指针，以及根 `AGENTS.md` 的当前产品 PRD 和插件文件路由；任一项未同步，不得将 change 标记为完成或声称交付完成。未来迭代不得回写该 change 的 PRD。
 
 历史 change 的 PRD 是不可变快照。产品需求有变化时，必须先复制上一 change 的完整快照，再只修改新 change；不得通过符号链接、硬链接、“见上一版本”占位或直接回写历史文件来复用 PRD。

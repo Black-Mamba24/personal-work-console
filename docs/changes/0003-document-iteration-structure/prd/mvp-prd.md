@@ -7,7 +7,7 @@
 - 范围：macOS 桌面客户端 MVP 和三个内置插件
 - 事实来源：本文档，以及 `plugins/` 下的插件专项文档
 
-本文档是产品指导文档，定义 MVP 的用户问题、产品边界和验收方向。技术方案、工程拆解和实施顺序以后续 Superpowers spec 为准。基础技术设计见父迭代 `../../0001-mvp/superpowers/specs/mvp-technical-design.md`。如果 spec 审查发现本文档存在歧义或冲突，应同步修正本文档。
+本文档是产品指导文档，定义 MVP 的用户问题、产品边界和验收方向。技术方案、工程拆解和实施顺序以后续 Superpowers spec 为准。基础技术设计见父链中的 Change 0001 `../../0001-mvp/superpowers/specs/mvp-technical-design.md`。如果 spec 审查发现本文档存在歧义或冲突，应同步修正本文档。
 
 ## 2. 背景
 
