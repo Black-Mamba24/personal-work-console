@@ -23,6 +23,16 @@ describe("decodeAppState", () => {
     ).toThrow("本地状态文件结构无效");
   });
 
+  it("拒绝名称不是个人工作台的状态", () => {
+    const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
+    const raw = JSON.stringify({
+      ...state,
+      workspace: { ...state.workspace, name: "其他工作台" },
+    });
+
+    expect(() => decodeAppState(raw)).toThrow("本地状态文件结构无效");
+  });
+
   it("拒绝当前运行时直接消费的非法嵌套字段", () => {
     const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
     state.pluginInstances = [

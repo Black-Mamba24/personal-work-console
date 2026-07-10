@@ -140,7 +140,7 @@ function hasCoreAppStateShape(value: unknown): value is Omit<AppState, "diagnost
     isRecord(value) &&
     isRecord(value.workspace) &&
     value.workspace.id === "main" &&
-    typeof value.workspace.name === "string" &&
+    value.workspace.name === "个人工作台" &&
     typeof value.workspace.createdAt === "string" &&
     typeof value.workspace.updatedAt === "string" &&
     Array.isArray(value.pluginInstances) &&
