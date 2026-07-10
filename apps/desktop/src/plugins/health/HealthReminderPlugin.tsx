@@ -119,6 +119,7 @@ export function HealthReminderPlugin({
   const [pendingDeleteRuleId, setPendingDeleteRuleId] = useState<string | null>(null);
   const [notificationPermissionStatus, setNotificationPermissionStatus] =
     useState<NotificationPermissionStatus | null>(null);
+  const [permissionRequestError, setPermissionRequestError] = useState<string | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -327,6 +328,15 @@ export function HealthReminderPlugin({
     setEditorError(null);
   }
 
+  async function handleRequestNotificationPermission() {
+    setPermissionRequestError(null);
+    try {
+      setNotificationPermissionStatus(await platform.requestNotificationPermission());
+    } catch {
+      setPermissionRequestError("无法请求通知权限，请在系统设置中开启。");
+    }
+  }
+
   return (
     <div className="health-reminder">
       <div className="health-reminder__overview">
@@ -344,6 +354,16 @@ export function HealthReminderPlugin({
         <div className="health-reminder__permission" role="status">
           <strong>{permissionMessage.title}</strong>
           <p>{permissionMessage.description}</p>
+          {notificationPermissionStatus === "prompt" ? (
+            <button
+              className="secondary-button"
+              onClick={() => void handleRequestNotificationPermission()}
+              type="button"
+            >
+              开启通知
+            </button>
+          ) : null}
+          {permissionRequestError ? <p role="alert">{permissionRequestError}</p> : null}
         </div>
       ) : null}
 

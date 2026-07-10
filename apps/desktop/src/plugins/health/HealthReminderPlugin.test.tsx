@@ -11,6 +11,7 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
     saveAppState: vi.fn(async () => undefined),
     getDataFilePath: vi.fn(async () => "/tmp/personal-work-console/app-state.json"),
     getNotificationPermissionStatus: vi.fn(async () => "granted" as const),
+    requestNotificationPermission: vi.fn(async () => "granted" as const),
     sendDesktopNotification: vi.fn(async () => undefined),
     writeClipboard: vi.fn(async () => undefined),
     ...overrides,
@@ -172,5 +173,44 @@ describe("HealthReminderPlugin", () => {
     expect(
       screen.getByText("请在系统设置 > 通知中允许 Personal Work Console 发送通知。"),
     ).toBeInTheDocument();
+  });
+
+  it("通知状态为 prompt 时允许用户显式开启通知", async () => {
+    const requestNotificationPermission = vi.fn(async () => "granted" as const);
+
+    render(
+      <HealthReminderPlugin
+        onRulesChange={vi.fn()}
+        platform={bridge({
+          getNotificationPermissionStatus: vi.fn(async () => "prompt" as const),
+          requestNotificationPermission,
+        })}
+        rules={[intervalRule()]}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "开启通知" }));
+
+    expect(requestNotificationPermission).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByText("通知权限尚未开启")).not.toBeInTheDocument());
+  });
+
+  it("请求通知权限失败时不静默失败", async () => {
+    render(
+      <HealthReminderPlugin
+        onRulesChange={vi.fn()}
+        platform={bridge({
+          getNotificationPermissionStatus: vi.fn(async () => "prompt" as const),
+          requestNotificationPermission: vi.fn(async () => {
+            throw new Error("permission request failed");
+          }),
+        })}
+        rules={[intervalRule()]}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "开启通知" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法请求通知权限");
   });
 });

@@ -71,6 +71,23 @@ describe("createTauriPlatformBridge", () => {
     expect(requestPermission).not.toHaveBeenCalled();
   });
 
+  it("由用户操作请求通知权限并返回 granted", async () => {
+    requestPermission.mockResolvedValue("granted");
+
+    const bridge = createTauriPlatformBridge();
+
+    await expect(bridge.requestNotificationPermission()).resolves.toBe("granted");
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it("用户拒绝通知权限时返回 denied", async () => {
+    requestPermission.mockResolvedValue("denied");
+
+    const bridge = createTauriPlatformBridge();
+
+    await expect(bridge.requestNotificationPermission()).resolves.toBe("denied");
+  });
+
   it("发送通知前若权限不是 granted 则拒绝并且不调用底层通知 API", async () => {
     isPermissionGranted.mockResolvedValue(false);
     setNotificationPermission("default");

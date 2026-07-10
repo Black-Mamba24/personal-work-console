@@ -10,6 +10,7 @@ function bridge(): PlatformBridge {
     saveAppState: vi.fn(async () => undefined),
     getDataFilePath: vi.fn(async () => "/tmp/personal-work-console/app-state.json"),
     getNotificationPermissionStatus: vi.fn(async () => "granted" as const),
+    requestNotificationPermission: vi.fn(async () => "granted" as const),
     sendDesktopNotification: vi.fn(async () => undefined),
     writeClipboard: vi.fn(async () => undefined),
   };

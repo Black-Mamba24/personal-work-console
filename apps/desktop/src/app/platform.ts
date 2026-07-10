@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import type { AppState } from "@pwc/storage";
 
 export type NotificationPayload = {
@@ -30,6 +34,7 @@ export interface PlatformBridge {
   saveAppState(state: AppState): Promise<void>;
   getDataFilePath(): Promise<string>;
   getNotificationPermissionStatus(): Promise<NotificationPermissionStatus>;
+  requestNotificationPermission(): Promise<NotificationPermissionStatus>;
   sendDesktopNotification(payload: NotificationPayload): Promise<void>;
   writeClipboard(text: string): Promise<void>;
 }
@@ -55,6 +60,10 @@ export function createTauriPlatformBridge(): PlatformBridge {
     async getNotificationPermissionStatus() {
       const granted = await isPermissionGranted();
       return resolveNotificationPermissionStatus(granted, getWindowNotificationPermission());
+    },
+    async requestNotificationPermission() {
+      const permission = await requestPermission();
+      return resolveNotificationPermissionStatus(permission === "granted", permission);
     },
     async sendDesktopNotification(payload) {
       const permissionStatus = resolveNotificationPermissionStatus(
