@@ -1,0 +1,35 @@
+# MVP 原生可靠性修复验收记录
+
+## 自动化验证
+
+- `npm test`：通过。共 12 个测试文件、101 个测试，0 failed；其中 `apps/desktop` 80 个、`@pwc/plugin-contract` 3 个、`@pwc/storage` 7 个、`@pwc/workbench-core` 11 个。
+- `npm run build`：通过。`tsc` 与 Vite 均 exit 0，1843 个模块完成转换；产物位于 `apps/desktop/dist/`。
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`：未执行测试。命令 exit 127，当前环境报错 `command not found: cargo`，因此 Rust 的 4 个测试没有运行。
+- `npm run tauri --workspace apps/desktop -- build`：失败。Tauri CLI 因无法执行 `cargo metadata` 而 exit 1；未生成 `apps/desktop/src-tauri/target/release/bundle/macos/Personal Work Console.app`。
+
+## 原生手动验证
+
+- JSON 复制：未验证。当前环境无法构建可运行的 `.app`；前端自动化测试已覆盖“复制输出”调用平台剪贴板，但不能替代 Tauri capability 的真实验证。
+- 二维码生成与解码复制：未验证。当前环境无法构建可运行的 `.app`。
+- 首次通知授权：未验证。前端与平台自动化测试已覆盖用户主动请求、`granted` 状态和请求失败提示，但未触发真实 macOS 授权框。
+- 通知拒绝状态：未验证。平台自动化测试已覆盖 `denied` 返回值，健康提醒组件测试已覆盖系统设置指引，但未在真实 macOS 权限状态下验证。
+- 应用退出期间错过提醒不补发：未验证。`WorkbenchPage` 自动化测试已覆盖启动重排且不发送通知，但未在真实 `.app` 退出/重启流程中验证。
+- 睡眠恢复后不补发：未验证。`WorkbenchPage` 自动化测试已覆盖超过 60 秒的轮询间隔只重排、不补发，但未执行真实 macOS 睡眠/唤醒流程。
+- 保存失败与重试：未验证。前端自动化测试已覆盖错误提示与重试；Rust 源码包含同目录临时文件、`write_all`、`sync_all` 和 `rename`，但 Rust 测试未运行，也未在真实数据目录制造写入失败。
+
+## 对抗性审查
+
+- capability 仅包含本次所需最小权限：`clipboard-manager:allow-write-text` 和 `notification:allow-is-permission-granted`，未加入无关插件权限。
+- 未引入远程服务、AI、API Key 或第三方插件加载。对 `apps/`、`packages/` 生产代码的目标字符串扫描无命中；仅 README 保留非目标说明。
+- JSON 和二维码临时内容未进入 `AppState`；状态结构只持久化工作台、插件实例、布局、健康提醒规则和诊断计数。
+- 损坏状态文件不会被空状态静默覆盖；状态解码和加载错误界面已有自动化测试。
+- 过期提醒重排不会修改 `lastTriggeredAt` 或增加发送成功计数；启动、长间隔和正常到期路径已有自动化测试。
+- `.codegraph/` 未被 Git 跟踪；`git ls-files` 无对应条目。
+- `package-lock.json` 不再包含 `bnpm.byted.org`，共有 260 个 `registry.npmjs.org` 命中。
+- 插件恢复测试证明优先选择最近的不重叠位置；全仓测试继续校验布局不越过 12 列。
+
+## 剩余风险
+
+- 当前环境缺少 Rust/Cargo 工具链，Rust 测试和 Tauri `.app` 构建未完成。
+- 因没有 fresh 构建出的 `.app`，剪贴板、通知授权/拒绝、退出/睡眠恢复和保存失败的原生手动验收均未完成。
+- Subagent 服务持续发生 `stream disconnected before completion`；任务 6、7 的独立任务级审查尚需由最终广域审查补齐。
