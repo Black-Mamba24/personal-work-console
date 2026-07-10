@@ -16,8 +16,12 @@
 代码工作必须采用规格驱动开发（SDD）：
 
 - 禁止凭感觉写代码（vibe coding）。不能直接根据模糊想法、聊天讨论或视觉原型开始实现。
+- 开始新迭代前，必须先分配下一个四位 Change ID，并创建 `docs/changes/<change-id>/`。
+- 从上一 change 复制完整 `prd/` 作为独立快照；只允许在新 change 中修改该快照。
+- 历史 change 的 PRD 不得回写；产品需求变更或勘误必须通过新 change 记录。
 - 开发代码前，必须使用 Superpowers 工作流产出或更新 spec 文件。
-- spec 默认保存到 `docs/superpowers/specs/`，除非用户明确指定更具体的项目路径。
+- spec 默认保存到 `docs/changes/<change-id>/superpowers/specs/`，除非用户明确指定当前 change 内更具体的项目路径。
+- spec、plan 和 review 必须分别归档到当前 change 的 `superpowers/specs/`、`superpowers/plans/` 和 `superpowers/reviews/`，不得复制历史 SDD 产物冒充本次产物。
 - spec 必须定义用户问题、范围、非目标、行为、数据/持久化影响、验收标准和验证计划。
 - 只有当相关 spec 已存在，并完成歧义、矛盾、范围蔓延审查后，才能开始代码开发。
 - spec 被接受后，使用 Superpowers 的规划/执行工作流推进实现。多步骤代码工作优先使用 `superpowers:writing-plans`，再按任务逐步执行。
@@ -81,14 +85,20 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 
 修改产品行为前，先阅读相关路由。
 
-- `docs/prd/mvp-prd.md`：MVP 范围、平台行为、验收标准和非目标的事实来源。
-- `docs/plugins/health-reminder.md`：健康提醒插件需求。
-- `docs/plugins/json-tools.md`：JSON 工具插件需求。
-- `docs/plugins/qr-code-generator.md`：二维码生成器插件需求。
-- `docs/superpowers/specs/2026-07-09-mvp-technical-design.md`：MVP 技术方案、工程边界和验收映射。
-- `docs/superpowers/specs/2026-07-09-mvp-ui-interaction-design.md`：MVP 界面与交互设计。
-- `docs/superpowers/plans/2026-07-09-mvp-implementation.md`：MVP 实现任务拆解。
-- `docs/`：产品文档、PRD、架构说明和实现计划。
+- `docs/README.md`：change-first 迭代索引、当前事实源指针和创建下一 change 的流程。
+- `docs/changes/0003-document-iteration-structure/prd/mvp-prd.md`：当前有效的产品 PRD 快照。
+- `docs/changes/0003-document-iteration-structure/prd/plugins/health-reminder.md`：当前健康提醒插件需求。
+- `docs/changes/0003-document-iteration-structure/prd/plugins/json-tools.md`：当前 JSON 工具插件需求。
+- `docs/changes/0003-document-iteration-structure/prd/plugins/qr-code-generator.md`：当前二维码生成器插件需求。
+- `docs/changes/0001-mvp/superpowers/specs/mvp-technical-design.md`：MVP 技术方案、工程边界和验收映射。
+- `docs/changes/0001-mvp/superpowers/specs/mvp-ui-interaction-design.md`：MVP 界面与交互设计。
+- `docs/changes/0001-mvp/superpowers/plans/mvp-implementation.md`：MVP 实现任务拆解。
+- `docs/changes/0002-native-reliability-hardening/superpowers/specs/mvp-native-reliability-hardening.md`：原生可靠性技术规格。
+- `docs/changes/0002-native-reliability-hardening/superpowers/plans/mvp-native-reliability-hardening.md`：原生可靠性实施计划。
+- `docs/changes/0002-native-reliability-hardening/superpowers/reviews/mvp-native-reliability-hardening-acceptance.md`：原生可靠性验收记录与剩余风险。
+- `docs/changes/0003-document-iteration-structure/prd/document-iteration-prd.md`：文档迭代治理 PRD。
+- `docs/changes/0003-document-iteration-structure/superpowers/specs/document-iteration-structure.md`：文档迭代目录技术规格。
+- `docs/changes/0003-document-iteration-structure/superpowers/plans/document-iteration-migration.md`：文档迭代目录迁移实施计划。
 - `apps/`：未来的产品应用，桌面客户端应放在这里。
 - `packages/`：共享核心包，如插件协议、运行时、存储层、通知桥接和共享 UI 原语。
 - `prototypes/`：Demo 和视觉原型。正式代码不得从该目录导入。
@@ -100,5 +110,5 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 - 插件代码必须通过清晰的插件边界隔离。
 - 插件配置要和插件代码分开持久化。
 - 桌面通知应作为平台能力暴露给插件，不要写成某个插件内部的一次性实现。
-- 修改行为、数据字段或验收标准时，同步更新 PRD 或插件文档。
+- 修改行为、数据字段或验收标准时，同步更新当前 change 的 PRD 或插件文档。
 - MVP 只使用本地持久化，不添加远程服务。

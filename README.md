@@ -7,7 +7,7 @@ Personal Work Console 是一个本地优先、插件化的个人工作台。
 - `prototypes/`：探索性 Demo 和视觉原型。这里的代码可以快速变化，但不能成为核心运行时代码的依赖。
 - `apps/`：未来的产品应用，例如桌面客户端。
 - `packages/`：未来的共享运行时包，包括插件协议、平台桥接、工作台核心和数据层。
-- `docs/`：PRD、架构说明、插件协议设计、数据模型设计和实现计划。
+- `docs/`：按 change 归档的迭代文档；从 `docs/README.md` 进入当前 PRD、spec、plan 和 review。
 
 ## 当前原型
 
