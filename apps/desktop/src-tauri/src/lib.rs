@@ -82,17 +82,22 @@ mod tests {
     };
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TEST_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     fn unique_test_dir() -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("系统时间应晚于 Unix epoch")
             .as_nanos();
+        let sequence = TEST_DIR_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
-            "personal-work-console-task4-{}-{}",
+            "personal-work-console-task4-{}-{}-{}",
             std::process::id(),
-            nanos
+            nanos,
+            sequence
         ))
     }
 
