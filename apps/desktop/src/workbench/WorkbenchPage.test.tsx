@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createEmptyAppState } from "@pwc/storage";
+import { addOrRestorePlugin } from "@pwc/workbench-core";
 import { createQrDataUrl, decodeQrFromImageData } from "../plugins/qr/qrTools";
 import { WorkbenchPage } from "./WorkbenchPage";
 import type { PlatformBridge } from "../app/platform";
@@ -68,6 +69,29 @@ function getLatestSavedState(saveAppState: ReturnType<typeof vi.fn>) {
   }
 
   return latestCall[0];
+}
+
+function stateWithIntervalReminder(
+  patch: Partial<ReturnType<typeof createEmptyAppState>["healthReminderRules"][number]> = {},
+) {
+  const state = createEmptyAppState("2026-07-10T09:00:00.000Z");
+  const withPlugin = addOrRestorePlugin(state, "health-reminder", "2026-07-10T09:00:00.000Z");
+  withPlugin.healthReminderRules = [{
+    id: "rule-1",
+    pluginInstanceId: "health-reminder-main",
+    enabled: true,
+    mode: "interval",
+    title: "站起来",
+    message: "喝水走动",
+    intervalMinutes: 45,
+    fixedTime: null,
+    lastTriggeredAt: null,
+    nextTriggerAt: "2026-07-10T10:45:00.000Z",
+    createdAt: "2026-07-10T09:00:00.000Z",
+    updatedAt: "2026-07-10T09:00:00.000Z",
+    ...patch,
+  }];
+  return withPlugin;
 }
 
 class MockFileReader {
@@ -156,64 +180,77 @@ describe("WorkbenchPage", () => {
     expect(saveAppState.mock.calls[1]?.[0].pluginInstances).toHaveLength(1);
   });
 
-  it("通知发送失败时记录权限失败次数且不增加成功次数，并保持当前规则重排语义", async () => {
+  it("启动时只重排退出期间错过的提醒而不补发", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-09T10:00:00.000Z"));
+    vi.setSystemTime(new Date("2026-07-10T11:00:00.000Z"));
 
     try {
-      const initialState = createEmptyAppState("2026-07-09T09:00:00.000Z");
-      initialState.pluginInstances = [
-        {
-          instanceId: "health-reminder-main",
-          pluginId: "health-reminder",
-          title: "健康提醒",
-          enabled: true,
-          visibleOnWorkbench: true,
-          config: {},
-          lastLayout: {
-            instanceId: "health-reminder-main",
-            x: 0,
-            y: 0,
-            w: 4,
-            h: 3,
-            minW: 3,
-            minH: 2,
-            maxW: 8,
-            maxH: 8,
-          },
-          createdAt: "2026-07-09T09:00:00.000Z",
-          updatedAt: "2026-07-09T09:00:00.000Z",
-        },
-      ];
-      initialState.layout = [
-        {
-          instanceId: "health-reminder-main",
-          x: 0,
-          y: 0,
-          w: 4,
-          h: 3,
-          minW: 3,
-          minH: 2,
-          maxW: 8,
-          maxH: 8,
-        },
-      ];
-      initialState.healthReminderRules = [
-        {
-          id: "rule-1",
-          pluginInstanceId: "health-reminder-main",
-          enabled: true,
-          mode: "interval",
-          title: "站起来",
-          message: "喝水走动",
-          intervalMinutes: 45,
-          fixedTime: null,
-          lastTriggeredAt: null,
-          nextTriggerAt: "2026-07-09T10:00:00.000Z",
-          createdAt: "2026-07-09T09:00:00.000Z",
-          updatedAt: "2026-07-09T09:00:00.000Z",
-        },
-      ];
+      const initialState = stateWithIntervalReminder({
+        nextTriggerAt: "2026-07-10T10:30:00.000Z",
+      });
+      const sendDesktopNotification = vi.fn(async () => undefined);
+      const saveAppState = vi.fn(async () => undefined);
+
+      render(
+        <WorkbenchPage
+          platform={bridge({
+            loadAppState: vi.fn(async () => initialState),
+            saveAppState,
+            sendDesktopNotification,
+          })}
+        />,
+      );
+
+      await act(async () => Promise.resolve());
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+
+      expect(sendDesktopNotification).not.toHaveBeenCalled();
+      expect(getLatestSavedState(saveAppState).healthReminderRules[0]).toMatchObject({
+        lastTriggeredAt: null,
+        nextTriggerAt: "2026-07-10T11:45:00.000Z",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("轮询间隔异常拉长时跳过错过提醒", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
+
+    try {
+      const initialState = stateWithIntervalReminder({
+        nextTriggerAt: "2026-07-10T10:45:00.000Z",
+      });
+      const sendDesktopNotification = vi.fn(async () => undefined);
+      const saveAppState = vi.fn(async () => undefined);
+
+      render(<WorkbenchPage platform={bridge({
+        loadAppState: vi.fn(async () => initialState),
+        saveAppState,
+        sendDesktopNotification,
+      })} />);
+
+      await act(async () => Promise.resolve());
+      vi.setSystemTime(new Date("2026-07-10T12:00:00.000Z"));
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+
+      expect(sendDesktopNotification).not.toHaveBeenCalled();
+      expect(getLatestSavedState(saveAppState).healthReminderRules[0].nextTriggerAt)
+        .toBe("2026-07-10T12:45:30.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("通知发送失败时记录权限失败次数且不增加成功次数，并保持当前规则重排语义", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
+
+    try {
+      const initialState = stateWithIntervalReminder({
+        nextTriggerAt: "2026-07-10T10:00:30.000Z",
+      });
 
       const sendDesktopNotification = vi.fn(async () => {
         throw new Error("not granted");
@@ -240,8 +277,8 @@ describe("WorkbenchPage", () => {
       expect(state.diagnostics.healthNotificationsSent).toBe(0);
       expect(state.diagnostics.notificationPermissionFailures).toBe(1);
       expect(state.healthReminderRules[0]).toMatchObject({
-        lastTriggeredAt: "2026-07-09T10:00:30.000Z",
-        nextTriggerAt: "2026-07-09T10:45:30.000Z",
+        lastTriggeredAt: "2026-07-10T10:00:30.000Z",
+        nextTriggerAt: "2026-07-10T10:45:30.000Z",
       });
     } finally {
       vi.useRealTimers();
@@ -250,62 +287,12 @@ describe("WorkbenchPage", () => {
 
   it("健康提醒到期后只通知一次，并基于当前时间重算下一次触发", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-09T10:00:00.000Z"));
+    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
 
     try {
-      const initialState = createEmptyAppState("2026-07-09T09:00:00.000Z");
-      initialState.pluginInstances = [
-        {
-          instanceId: "health-reminder-main",
-          pluginId: "health-reminder",
-          title: "健康提醒",
-          enabled: true,
-          visibleOnWorkbench: true,
-          config: {},
-          lastLayout: {
-            instanceId: "health-reminder-main",
-            x: 0,
-            y: 0,
-            w: 4,
-            h: 3,
-            minW: 3,
-            minH: 2,
-            maxW: 8,
-            maxH: 8,
-          },
-          createdAt: "2026-07-09T09:00:00.000Z",
-          updatedAt: "2026-07-09T09:00:00.000Z",
-        },
-      ];
-      initialState.layout = [
-        {
-          instanceId: "health-reminder-main",
-          x: 0,
-          y: 0,
-          w: 4,
-          h: 3,
-          minW: 3,
-          minH: 2,
-          maxW: 8,
-          maxH: 8,
-        },
-      ];
-      initialState.healthReminderRules = [
-        {
-          id: "rule-1",
-          pluginInstanceId: "health-reminder-main",
-          enabled: true,
-          mode: "interval",
-          title: "站起来",
-          message: "喝水走动",
-          intervalMinutes: 45,
-          fixedTime: null,
-          lastTriggeredAt: null,
-          nextTriggerAt: "2026-07-09T10:00:00.000Z",
-          createdAt: "2026-07-09T09:00:00.000Z",
-          updatedAt: "2026-07-09T09:00:00.000Z",
-        },
-      ];
+      const initialState = stateWithIntervalReminder({
+        nextTriggerAt: "2026-07-10T10:00:30.000Z",
+      });
 
       const sendDesktopNotification = vi.fn(async () => undefined);
       const saveAppState = vi.fn(async () => undefined);
@@ -330,8 +317,8 @@ describe("WorkbenchPage", () => {
 
       const latestSavedState = getLatestSavedState(saveAppState);
       expect(latestSavedState.healthReminderRules[0]).toMatchObject({
-        lastTriggeredAt: "2026-07-09T10:00:30.000Z",
-        nextTriggerAt: "2026-07-09T10:45:30.000Z",
+        lastTriggeredAt: "2026-07-10T10:00:30.000Z",
+        nextTriggerAt: "2026-07-10T10:45:30.000Z",
       });
       expect(latestSavedState.diagnostics.healthNotificationsSent).toBe(1);
 

@@ -3,6 +3,7 @@ import {
   calculateNextTriggerAt,
   createFixedTimeRule,
   createIntervalRule,
+  rescheduleMissedRules,
 } from "./reminderEngine";
 
 describe("reminderEngine", () => {
@@ -13,6 +14,34 @@ describe("reminderEngine", () => {
     );
 
     expect(rule.nextTriggerAt).toBe("2026-07-09T10:45:00.000Z");
+  });
+
+  it("错过的间隔提醒从恢复时刻重新计算且不标记为已触发", () => {
+    const rule = createIntervalRule(
+      { title: "站起来", message: "活动", intervalMinutes: 45, enabled: true },
+      new Date("2026-07-10T08:00:00.000Z"),
+    );
+
+    const result = rescheduleMissedRules([rule], new Date("2026-07-10T10:00:00.000Z"));
+
+    expect(result.changed).toBe(true);
+    expect(result.rules[0]).toMatchObject({
+      lastTriggeredAt: null,
+      nextTriggerAt: "2026-07-10T10:45:00.000Z",
+      updatedAt: "2026-07-10T10:00:00.000Z",
+    });
+  });
+
+  it("尚未到期的提醒保持对象引用不变", () => {
+    const rule = createIntervalRule(
+      { title: "站起来", message: "活动", intervalMinutes: 45, enabled: true },
+      new Date("2026-07-10T10:00:00.000Z"),
+    );
+
+    const result = rescheduleMissedRules([rule], new Date("2026-07-10T10:10:00.000Z"));
+
+    expect(result).toEqual({ rules: [rule], changed: false });
+    expect(result.rules[0]).toBe(rule);
   });
 
   it("固定时间今天未到时安排今天触发", () => {

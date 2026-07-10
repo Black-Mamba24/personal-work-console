@@ -28,7 +28,11 @@ import {
 } from "@pwc/workbench-core";
 import type { NotificationPermissionStatus, PlatformBridge } from "../app/platform";
 import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
-import { calculateNextTriggerAt } from "../plugins/health/reminderEngine";
+import {
+  calculateNextTriggerAt,
+  isReminderDue,
+  rescheduleMissedRules,
+} from "../plugins/health/reminderEngine";
 import { JsonToolsPlugin } from "../plugins/json/JsonToolsPlugin";
 import { QrCodePlugin } from "../plugins/qr/QrCodePlugin";
 import { PluginDrawer } from "./PluginDrawer";
@@ -204,6 +208,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const focusFrameRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const appStateRef = useRef<AppState | null>(null);
+  const lastHealthCheckAtRef = useRef<number | null>(null);
   const ready = appState !== null;
   const modalOpen = drawerOpen || settingsOpen;
 
@@ -215,7 +220,24 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       try {
         const savedState = await platform.loadAppState();
         if (!disposed) {
-          setAppState(savedState ?? createEmptyAppState(new Date().toISOString()));
+          const now = new Date();
+          const baseState = savedState ?? createEmptyAppState(now.toISOString());
+          const reconciled = rescheduleMissedRules(baseState.healthReminderRules, now);
+          const initialState = reconciled.changed
+            ? {
+                ...baseState,
+                workspace: { ...baseState.workspace, updatedAt: now.toISOString() },
+                healthReminderRules: reconciled.rules,
+              }
+            : baseState;
+
+          lastHealthCheckAtRef.current = now.getTime();
+          if (reconciled.changed) {
+            persistState(initialState);
+          } else {
+            setAppState(initialState);
+            appStateRef.current = initialState;
+          }
         }
       } catch {
         if (!disposed) {
@@ -302,18 +324,25 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         return;
       }
 
-      const dueRules = currentState.healthReminderRules.filter((rule) => {
-        if (!rule.enabled || !rule.nextTriggerAt) {
-          return false;
-        }
+      const now = new Date();
+      const previousCheckAt = lastHealthCheckAtRef.current;
+      const resumedAfterGap =
+        previousCheckAt !== null && now.getTime() - previousCheckAt > CHECK_INTERVAL_MS * 2;
+      lastHealthCheckAtRef.current = now.getTime();
 
-        const triggerTime = new Date(rule.nextTriggerAt).getTime();
-        if (Number.isNaN(triggerTime)) {
-          return false;
+      if (resumedAfterGap) {
+        const reconciled = rescheduleMissedRules(currentState.healthReminderRules, now);
+        if (reconciled.changed) {
+          persistState({
+            ...currentState,
+            workspace: { ...currentState.workspace, updatedAt: now.toISOString() },
+            healthReminderRules: reconciled.rules,
+          });
         }
+        return;
+      }
 
-        return Date.now() >= triggerTime;
-      });
+      const dueRules = currentState.healthReminderRules.filter((rule) => isReminderDue(rule, now));
 
       if (dueRules.length === 0) {
         return;
@@ -322,7 +351,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       running = true;
 
       try {
-        const now = new Date();
         const nowIso = now.toISOString();
         let healthNotificationsSent = 0;
         let notificationPermissionFailures = 0;

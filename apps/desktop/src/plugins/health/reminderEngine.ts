@@ -113,6 +113,37 @@ export function calculateNextTriggerAt(rule: HealthReminderRule, now: Date): str
   return triggerAt.toISOString();
 }
 
+export function isReminderDue(rule: HealthReminderRule, now: Date): boolean {
+  if (!rule.enabled || !rule.nextTriggerAt) {
+    return false;
+  }
+
+  const triggerTime = new Date(rule.nextTriggerAt).getTime();
+  return !Number.isNaN(triggerTime) && triggerTime <= now.getTime();
+}
+
+export function rescheduleMissedRules(
+  rules: HealthReminderRule[],
+  now: Date,
+): { rules: HealthReminderRule[]; changed: boolean } {
+  let changed = false;
+  const nowIso = now.toISOString();
+  const nextRules = rules.map((rule) => {
+    if (!isReminderDue(rule, now)) {
+      return rule;
+    }
+
+    changed = true;
+    return {
+      ...rule,
+      nextTriggerAt: calculateNextTriggerAt(rule, now),
+      updatedAt: nowIso,
+    };
+  });
+
+  return { rules: nextRules, changed };
+}
+
 export function createIntervalRule(input: IntervalRuleInput, now: Date): HealthReminderRule {
   const error = validateIntervalRuleInput(input);
   if (error) {
