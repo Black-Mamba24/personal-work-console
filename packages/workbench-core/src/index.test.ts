@@ -75,6 +75,33 @@ describe("workbench core", () => {
     expect(restoredLayout!.x + restoredLayout!.w).toBeLessThanOrEqual(12);
   });
 
+  it("恢复插件时用 manifest 默认尺寸替换超过 12 列的上次布局", () => {
+    const visible = addOrRestorePlugin(
+      addOrRestorePlugin(createEmptyAppState(now), "health-reminder", now),
+      "qr-code-generator",
+      now,
+    );
+    const hidden = removePluginFromWorkbench(visible, "qr-code-generator-main", later);
+    const withTooWidePreference = {
+      ...hidden,
+      pluginInstances: hidden.pluginInstances.map((instance) =>
+        instance.instanceId === "qr-code-generator-main" && instance.lastLayout
+          ? { ...instance, lastLayout: { ...instance.lastLayout, x: 10, y: 0, w: 13 } }
+          : instance,
+      ),
+    };
+
+    const restored = addOrRestorePlugin(withTooWidePreference, "qr-code-generator", later);
+    const restoredLayout = restored.layout.find(
+      (item) => item.instanceId === "qr-code-generator-main",
+    );
+
+    expect(restoredLayout).toMatchObject({ x: 8, y: 0, w: 4, h: 4 });
+    expect(restoredLayout!.w).toBeGreaterThan(0);
+    expect(restoredLayout!.h).toBeGreaterThan(0);
+    expect(restoredLayout!.x + restoredLayout!.w).toBeLessThanOrEqual(12);
+  });
+
   it("已显示插件不会重复创建第二个实例", () => {
     const first = addOrRestorePlugin(createEmptyAppState(now), "json-tools", now);
     const second = addOrRestorePlugin(first, "json-tools", now);

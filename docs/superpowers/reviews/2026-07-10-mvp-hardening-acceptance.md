@@ -2,7 +2,7 @@
 
 ## 自动化验证
 
-- `npm test`：通过。共 12 个测试文件、103 个测试，0 failed；其中 `apps/desktop` 81 个、`@pwc/plugin-contract` 3 个、`@pwc/storage` 7 个、`@pwc/workbench-core` 12 个。
+- `npm test`：通过。共 12 个测试文件、105 个测试，0 failed；其中 `apps/desktop` 82 个、`@pwc/plugin-contract` 3 个、`@pwc/storage` 7 个、`@pwc/workbench-core` 13 个。
 - `npm run build`：通过。`tsc` 与 Vite 均 exit 0，1843 个模块完成转换；产物位于 `apps/desktop/dist/`。
 - `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`：未执行测试。命令 exit 127，当前环境报错 `command not found: cargo`，因此 Rust 的 4 个测试没有运行。
 - `npm run tauri --workspace apps/desktop -- build`：失败。Tauri CLI 因无法执行 `cargo metadata` 而 exit 1；未生成 `apps/desktop/src-tauri/target/release/bundle/macos/Personal Work Console.app`。
@@ -23,10 +23,10 @@
 - 未引入远程服务、AI、API Key 或第三方插件加载。对 `apps/`、`packages/` 生产代码的目标字符串扫描无命中；仅 README 保留非目标说明。
 - JSON 和二维码临时内容未进入 `AppState`；状态结构只持久化工作台、插件实例、布局、健康提醒规则和诊断计数。
 - 损坏状态文件不会被空状态静默覆盖；状态解码和加载错误界面已有自动化测试。
-- 过期提醒重排不会修改 `lastTriggeredAt` 或增加发送成功计数；启动、长间隔和正常到期路径已有自动化测试。
+- 过期提醒重排不会修改 `lastTriggeredAt` 或增加发送成功计数；启动、长间隔、正常到期，以及通知发送期间保留并发插件、布局和诊断修改的路径已有自动化测试。
 - `.codegraph/` 未被 Git 跟踪；`git ls-files` 无对应条目。
 - `package-lock.json` 不再包含 `bnpm.byted.org`，共有 260 个 `registry.npmjs.org` 命中。
-- 插件恢复测试证明优先选择最近的不重叠位置；全仓测试继续校验布局不越过 12 列。
+- 插件恢复测试证明优先选择最近的不重叠位置；`x=10,w=4` 仍恢复到 `x=8`，`w=13` 会回退到 manifest 默认 `4×4` 尺寸后放入 12 列合法范围。
 
 ## 剩余风险
 

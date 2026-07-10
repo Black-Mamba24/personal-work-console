@@ -345,6 +345,67 @@ describe("WorkbenchPage", () => {
     }
   });
 
+  it("通知发送期间的用户修改不会被旧提醒快照覆盖", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
+
+    try {
+      const initialState = stateWithIntervalReminder({
+        nextTriggerAt: "2026-07-10T10:00:30.000Z",
+      });
+      initialState.diagnostics.healthNotificationsSent = 4;
+
+      const pendingNotification = deferred<void>();
+      const sendDesktopNotification = vi.fn(() => pendingNotification.promise);
+      const saveAppState = vi.fn(async () => undefined);
+
+      render(
+        <WorkbenchPage
+          platform={bridge({
+            loadAppState: vi.fn(async () => initialState),
+            saveAppState,
+            sendDesktopNotification,
+          })}
+        />,
+      );
+
+      await act(async () => Promise.resolve());
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "打开插件库" }));
+      fireEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+      fireEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+      fireEvent.change(screen.getByLabelText("JSON 输入"), { target: { value: '{"name":"pwc"}' } });
+      fireEvent.click(screen.getByRole("button", { name: "格式化" }));
+
+      pendingNotification.resolve(undefined);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const latestSavedState = getLatestSavedState(saveAppState);
+      expect(latestSavedState.pluginInstances.map((item) => item.pluginId)).toEqual([
+        "health-reminder",
+        "json-tools",
+      ]);
+      expect(latestSavedState.layout.map((item) => item.instanceId)).toContain("json-tools-main");
+      expect(latestSavedState.healthReminderRules[0]).toMatchObject({
+        lastTriggeredAt: "2026-07-10T10:00:30.000Z",
+        nextTriggerAt: "2026-07-10T10:45:30.000Z",
+      });
+      expect(latestSavedState.diagnostics).toMatchObject({
+        pluginInstancesAdded: 2,
+        healthNotificationsSent: 5,
+        notificationPermissionFailures: 0,
+        jsonFormatOperations: 1,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("通知权限不可用时，健康提醒插件展示明确提示", async () => {
     const initialState = createEmptyAppState("2026-07-09T09:00:00.000Z");
     initialState.pluginInstances = [

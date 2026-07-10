@@ -359,14 +359,24 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
           }
         }
 
+        if (disposed) {
+          return;
+        }
+
+        const latestState = appStateRef.current;
+        if (!latestState) {
+          return;
+        }
+
+        const dueRuleIds = new Set(dueRules.map((rule) => rule.id));
         const nextState: AppState = {
-          ...currentState,
+          ...latestState,
           workspace: {
-            ...currentState.workspace,
+            ...latestState.workspace,
             updatedAt: nowIso,
           },
-          healthReminderRules: currentState.healthReminderRules.map((rule) => {
-            if (!dueRules.some((item) => item.id === rule.id)) {
+          healthReminderRules: latestState.healthReminderRules.map((rule) => {
+            if (!dueRuleIds.has(rule.id) || !isReminderDue(rule, now)) {
               return rule;
             }
 
@@ -380,17 +390,13 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
             return nextRule;
           }),
           diagnostics: {
-            ...currentState.diagnostics,
+            ...latestState.diagnostics,
             healthNotificationsSent:
-              currentState.diagnostics.healthNotificationsSent + healthNotificationsSent,
+              latestState.diagnostics.healthNotificationsSent + healthNotificationsSent,
             notificationPermissionFailures:
-              currentState.diagnostics.notificationPermissionFailures + notificationPermissionFailures,
+              latestState.diagnostics.notificationPermissionFailures + notificationPermissionFailures,
           },
         };
-
-        if (disposed) {
-          return;
-        }
 
         appStateRef.current = nextState;
         void persistState(nextState);

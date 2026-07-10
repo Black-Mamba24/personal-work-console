@@ -125,9 +125,24 @@ export function addOrRestorePlugin(state: AppState, pluginId: PluginId, nowIso: 
   }
 
   if (existingInstance) {
+    const lastLayout = existingInstance.lastLayout;
+    const preferredLayout =
+      lastLayout &&
+      Number.isFinite(lastLayout.w) &&
+      Number.isFinite(lastLayout.h) &&
+      lastLayout.w > 0 &&
+      lastLayout.h > 0 &&
+      lastLayout.w <= GRID_COLUMNS
+        ? lastLayout
+        : createLayoutItem(
+            existingInstance.instanceId,
+            pluginId,
+            lastLayout?.x ?? 0,
+            lastLayout?.y ?? 0,
+          );
     const layoutItem = placeLayoutItem(
       state.layout,
-      existingInstance.lastLayout ?? createLayoutItem(existingInstance.instanceId, pluginId, 0, 0),
+      preferredLayout,
     );
 
     return {
