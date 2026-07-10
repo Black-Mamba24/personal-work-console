@@ -59,7 +59,7 @@
 - `packages/workbench-core/src/index.ts`：寻找最近不重叠的网格位置。
 - `packages/workbench-core/src/index.test.ts`：覆盖复杂碰撞和恢复位置。
 - `apps/desktop/src/app/App.test.tsx`、`apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx`、`apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx`：补齐新增的 `PlatformBridge` mock 方法。
-- `docs/superpowers/reviews/2026-07-10-mvp-hardening-acceptance.md`：记录本轮 fresh verification 与原生手动验收。
+- `docs/changes/0002-native-reliability-hardening/superpowers/reviews/mvp-native-reliability-hardening-acceptance.md`：记录本轮 fresh verification 与原生手动验收。
 
 ---
 
@@ -1330,7 +1330,7 @@ git commit -m "refactor: remove unused mvp scaffolding"
 ### Task 8: 完成全量自动化与原生 `.app` 验收
 
 **Files:**
-- Create: `docs/superpowers/reviews/2026-07-10-mvp-hardening-acceptance.md`
+- Create: `docs/changes/0002-native-reliability-hardening/superpowers/reviews/mvp-native-reliability-hardening-acceptance.md`
 
 **Interfaces:**
 - Consumes: Tasks 1-7 的全部提交和现有 PRD/spec 验收标准。
@@ -1442,7 +1442,7 @@ apps/desktop/src-tauri/target/release/bundle/macos/Personal Work Console.app
 
 - [ ] **Step 10: 记录验收结果**
 
-创建 `docs/superpowers/reviews/2026-07-10-mvp-hardening-acceptance.md`，使用以下完整结构：
+创建 `docs/changes/0002-native-reliability-hardening/superpowers/reviews/mvp-native-reliability-hardening-acceptance.md`，使用以下完整结构：
 
 ```markdown
 # MVP 原生可靠性修复验收记录
@@ -1501,7 +1501,7 @@ package-lock.json 不再命中 bnpm.byted.org。
 - [ ] **Step 12: 提交验收记录**
 
 ```bash
-git add docs/superpowers/reviews/2026-07-10-mvp-hardening-acceptance.md
+git add docs/changes/0002-native-reliability-hardening/superpowers/reviews/mvp-native-reliability-hardening-acceptance.md
 git commit -m "docs: record mvp native hardening acceptance"
 ```
 

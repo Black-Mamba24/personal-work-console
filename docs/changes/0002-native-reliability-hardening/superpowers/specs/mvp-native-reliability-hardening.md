@@ -5,10 +5,10 @@
 - 日期：2026-07-10
 - 状态：已接受，进入实施
 - 触发来源：2026-07-10 基于 MVP spec、当前实现与 CodeGraph 调用链完成的 code review
-- 关联 PRD：`docs/prd/mvp-prd.md`
-- 关联技术方案：`docs/superpowers/specs/2026-07-09-mvp-technical-design.md`
-- 关联 UI/交互设计：`docs/superpowers/specs/2026-07-09-mvp-ui-interaction-design.md`
-- 关联实施计划：`docs/superpowers/plans/2026-07-10-mvp-native-reliability-hardening.md`
+- 关联 PRD：`docs/changes/0002-native-reliability-hardening/prd/mvp-prd.md`
+- 关联技术方案：`docs/changes/0001-mvp/superpowers/specs/mvp-technical-design.md`
+- 关联 UI/交互设计：`docs/changes/0001-mvp/superpowers/specs/mvp-ui-interaction-design.md`
+- 关联实施计划：`docs/changes/0002-native-reliability-hardening/superpowers/plans/mvp-native-reliability-hardening.md`
 
 用户已明确要求生成本 spec 并立即按 Subagent-Driven 执行，因此本文件以既有 code review 和实施计划为已批准设计基线，不增加新的用户确认暂停点。
 
@@ -352,7 +352,7 @@ rg -n "bnpm\.byted\.org" package-lock.json
 rg -n "api key|API Key|openai|deepseek|fetch\(|axios|prototypes/" apps packages
 ```
 
-通过条件：测试和构建 exit 0；两个 `rg` 范围检查没有新增违规命中；原生手动验收结果记录到 `docs/superpowers/reviews/2026-07-10-mvp-hardening-acceptance.md`。
+通过条件：测试和构建 exit 0；两个 `rg` 范围检查没有新增违规命中；原生手动验收结果记录到 `docs/changes/0002-native-reliability-hardening/superpowers/reviews/mvp-native-reliability-hardening-acceptance.md`。
 
 ## 12. 风险与缓解
 
