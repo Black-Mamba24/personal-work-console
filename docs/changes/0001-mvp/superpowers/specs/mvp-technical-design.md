@@ -4,12 +4,12 @@
 
 - 日期：2026-07-09
 - 状态：方案审查稿，等待用户确认后进入任务拆解
-- 关联 PRD：`docs/prd/mvp-prd.md`
-- 关联 UI/交互设计：`docs/superpowers/specs/2026-07-09-mvp-ui-interaction-design.md`
+- 关联 PRD：`docs/changes/0001-mvp/prd/mvp-prd.md`
+- 关联 UI/交互设计：`docs/changes/0001-mvp/superpowers/specs/mvp-ui-interaction-design.md`
 - 关联插件文档：
-  - `docs/plugins/health-reminder.md`
-  - `docs/plugins/json-tools.md`
-  - `docs/plugins/qr-code-generator.md`
+  - `docs/changes/0001-mvp/prd/plugins/health-reminder.md`
+  - `docs/changes/0001-mvp/prd/plugins/json-tools.md`
+  - `docs/changes/0001-mvp/prd/plugins/qr-code-generator.md`
 
 本文档是 Superpowers brainstorming 阶段产出的 MVP 落地 spec。PRD 继续定义产品意图、范围和验收方向；本文档负责把 PRD 收敛为可实现、可测试、可拆解的技术方案。如果本文档审查发现 PRD 存在歧义或冲突，应同步修正 PRD。
 

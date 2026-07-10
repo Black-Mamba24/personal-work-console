@@ -5,9 +5,9 @@
 - 版本：0.2
 - 日期：2026-07-09
 - 范围：macOS 桌面客户端 MVP 和三个内置插件
-- 事实来源：本文档，以及 `docs/plugins/` 下的插件专项文档
+- 事实来源：本文档，以及 `plugins/` 下的插件专项文档
 
-本文档是产品指导文档，定义 MVP 的用户问题、产品边界和验收方向。技术方案、工程拆解和实施顺序以后续 Superpowers spec 为准。当前对应 spec 是 `docs/superpowers/specs/2026-07-09-mvp-technical-design.md`。如果 spec 审查发现本文档存在歧义或冲突，应同步修正本文档。
+本文档是产品指导文档，定义 MVP 的用户问题、产品边界和验收方向。技术方案、工程拆解和实施顺序以后续 Superpowers spec 为准。当前对应 spec 是 `../superpowers/specs/mvp-technical-design.md`。如果 spec 审查发现本文档存在歧义或冲突，应同步修正本文档。
 
 ## 2. 背景
 
@@ -180,7 +180,7 @@ MVP 能力：
 - 可以启用或停用每条提醒规则。
 - 显示每条已启用规则的下一次触发时间。
 
-详细需求见：`docs/plugins/health-reminder.md`。
+详细需求见：`plugins/health-reminder.md`。
 
 ### 9.2 JSON 工具
 
@@ -193,7 +193,7 @@ MVP 能力：
 - 清晰展示解析错误。
 - 复制输出结果。
 
-详细需求见：`docs/plugins/json-tools.md`。
+详细需求见：`plugins/json-tools.md`。
 
 ### 9.3 二维码生成器
 
@@ -206,7 +206,7 @@ MVP 能力：
 - 展示解码出的字符串。
 - 清晰处理无效或无法识别的图片。
 
-详细需求见：`docs/plugins/qr-code-generator.md`。
+详细需求见：`plugins/qr-code-generator.md`。
 
 ## 10. 数据模型
 

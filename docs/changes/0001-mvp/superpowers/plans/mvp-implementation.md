@@ -13,7 +13,7 @@
 - MVP 目标平台是 macOS；Windows/Linux 不在 MVP 范围内。
 - 第一屏必须是工作台，不是落地页。
 - 插件库是默认收起的抽屉，不是常驻侧边栏。
-- UI 和交互必须遵循 `docs/superpowers/specs/2026-07-09-mvp-ui-interaction-design.md`。
+- UI 和交互必须遵循 `docs/changes/0001-mvp/superpowers/specs/mvp-ui-interaction-design.md`。
 - 工作台使用不可见网格；普通模式不可拖拽，布局编辑模式可以移动和调整尺寸。
 - MVP 只做内置插件注册表，不做第三方插件包加载、插件市场或插件签名。
 - MVP 三个内置插件每个只保留一个默认插件实例，不做同一插件多实例管理。
@@ -79,7 +79,7 @@ packages/
     package.json
     src/index.ts
     src/index.test.ts
-docs/superpowers/plans/2026-07-09-mvp-implementation.md
+docs/changes/0001-mvp/superpowers/plans/mvp-implementation.md
 ```
 
 ## Task 1: 仓库基线和工作区声明
@@ -892,7 +892,7 @@ git commit -m "feat: add workbench state core"
 
 - [ ] **Step 1: 定义平台桥 TypeScript 接口**
 
-实现本任务前先阅读 `docs/superpowers/specs/2026-07-09-mvp-ui-interaction-design.md`，并按其中的顶部工具栏、插件卡片、插件库抽屉、设置弹窗、悬浮快速入口和可访问性要求落地。
+实现本任务前先阅读 `docs/changes/0001-mvp/superpowers/specs/mvp-ui-interaction-design.md`，并按其中的顶部工具栏、插件卡片、插件库抽屉、设置弹窗、悬浮快速入口和可访问性要求落地。
 
 先安装本任务测试需要的用户交互库：
 
@@ -1466,9 +1466,9 @@ git commit -m "feat: add qr code plugin"
 ## Task 10: MVP 验收、隐私审查和文档收口
 
 **Files:**
-- Modify: `docs/prd/mvp-prd.md`
-- Modify: `docs/superpowers/specs/2026-07-09-mvp-technical-design.md`
-- Create: `docs/superpowers/reviews/2026-07-09-mvp-acceptance.md`
+- Modify: `docs/changes/0001-mvp/prd/mvp-prd.md`
+- Modify: `docs/changes/0001-mvp/superpowers/specs/mvp-technical-design.md`
+- Create: `docs/changes/0001-mvp/superpowers/reviews/mvp-acceptance.md`
 
 **Interfaces:**
 - Consumes: 前 9 个任务的实现。
@@ -1476,7 +1476,7 @@ git commit -m "feat: add qr code plugin"
 
 - [ ] **Step 1: 创建验收记录文件**
 
-创建 `docs/superpowers/reviews/2026-07-09-mvp-acceptance.md`，包含以下结构：
+创建 `docs/changes/0001-mvp/superpowers/reviews/mvp-acceptance.md`，包含以下结构：
 
 ```markdown
 # MVP 验收记录
@@ -1536,7 +1536,7 @@ Run:
 npm run tauri --workspace apps/desktop -- dev
 ```
 
-按 `docs/superpowers/reviews/2026-07-09-mvp-acceptance.md` 中的手动验证项逐项填写结果。每项只写 `通过`、`失败: <具体原因>` 或 `未验证: <阻塞原因>`。
+按 `docs/changes/0001-mvp/superpowers/reviews/mvp-acceptance.md` 中的手动验证项逐项填写结果。每项只写 `通过`、`失败: <具体原因>` 或 `未验证: <阻塞原因>`。
 
 - [ ] **Step 4: 对抗性审查**
 
@@ -1554,7 +1554,7 @@ Expected:
 
 - [ ] **Step 5: 文档收口**
 
-如果实现过程中因为技术事实调整了行为，修改 `docs/prd/mvp-prd.md` 和 `docs/superpowers/specs/2026-07-09-mvp-technical-design.md`，使文档和最终实现一致。修改只允许收窄或澄清 MVP，不允许在本任务中扩大范围。
+如果实现过程中因为技术事实调整了行为，修改 `docs/changes/0001-mvp/prd/mvp-prd.md` 和 `docs/changes/0001-mvp/superpowers/specs/mvp-technical-design.md`，使文档和最终实现一致。修改只允许收窄或澄清 MVP，不允许在本任务中扩大范围。
 
 - [ ] **Step 6: Commit**
 

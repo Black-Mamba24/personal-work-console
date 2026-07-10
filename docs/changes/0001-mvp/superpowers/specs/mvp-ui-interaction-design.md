@@ -4,9 +4,9 @@
 
 - 日期：2026-07-09
 - 状态：MVP UI/交互设计稿，等待实现阶段落地
-- 关联产品 PRD：`docs/prd/mvp-prd.md`
-- 关联技术方案：`docs/superpowers/specs/2026-07-09-mvp-technical-design.md`
-- 关联实现计划：`docs/superpowers/plans/2026-07-09-mvp-implementation.md`
+- 关联产品 PRD：`docs/changes/0001-mvp/prd/mvp-prd.md`
+- 关联技术方案：`docs/changes/0001-mvp/superpowers/specs/mvp-technical-design.md`
+- 关联实现计划：`docs/changes/0001-mvp/superpowers/plans/mvp-implementation.md`
 
 本文档使用 `frontend-design` 和 macOS 桌面应用设计原则产出。它不改变 MVP 范围，只把工作台、插件库、设置入口和三个插件的界面与交互约束具体化。若本文档与 PRD 或技术方案冲突，以“不扩大 MVP 范围、保持本地优先、保持单一工作台”为判断原则，并同步修正文档。
 
