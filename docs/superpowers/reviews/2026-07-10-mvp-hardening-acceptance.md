@@ -4,18 +4,19 @@
 
 - `npm test`：通过。共 12 个测试文件、105 个测试，0 failed；其中 `apps/desktop` 82 个、`@pwc/plugin-contract` 3 个、`@pwc/storage` 7 个、`@pwc/workbench-core` 13 个。
 - `npm run build`：通过。`tsc` 与 Vite 均 exit 0，1843 个模块完成转换；产物位于 `apps/desktop/dist/`。
-- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`：未执行测试。命令 exit 127，当前环境报错 `command not found: cargo`，因此 Rust 的 4 个测试没有运行。
-- `npm run tauri --workspace apps/desktop -- build`：失败。Tauri CLI 因无法执行 `cargo metadata` 而 exit 1；未生成 `apps/desktop/src-tauri/target/release/bundle/macos/Personal Work Console.app`。
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`：通过。使用仅安装在 `/tmp` 的 Rust 1.97.0 工具链执行，4 个 Rust 测试全部通过，0 failed。
+- `npm run tauri --workspace apps/desktop -- build`：通过。release 构建与 bundle 均 exit 0，产物位于 `apps/desktop/src-tauri/target/release/bundle/macos/Personal Work Console.app`。
 
 ## 原生手动验证
 
-- JSON 复制：未验证。当前环境无法构建可运行的 `.app`；前端自动化测试已覆盖“复制输出”调用平台剪贴板，但不能替代 Tauri capability 的真实验证。
-- 二维码生成与解码复制：未验证。当前环境无法构建可运行的 `.app`。
+- `.app` 启动：通过。在临时 HOME 下启动 fresh release bundle，进程和可见窗口均正常出现；验证后已终止进程，未触碰用户现有数据文件。
+- JSON 复制：未验证。前端自动化测试已覆盖“复制输出”调用平台剪贴板，但 macOS 拒绝当前 `osascript` 辅助访问，无法自动操作原生 WebView 并粘贴到 TextEdit。
+- 二维码生成与解码复制：未验证。受同一辅助访问限制，无法自动完成原生 WebView、文件选择器和 TextEdit 的端到端操作。
 - 首次通知授权：未验证。前端与平台自动化测试已覆盖用户主动请求、`granted` 状态和请求失败提示，但未触发真实 macOS 授权框。
 - 通知拒绝状态：未验证。平台自动化测试已覆盖 `denied` 返回值，健康提醒组件测试已覆盖系统设置指引，但未在真实 macOS 权限状态下验证。
 - 应用退出期间错过提醒不补发：未验证。`WorkbenchPage` 自动化测试已覆盖启动重排且不发送通知，但未在真实 `.app` 退出/重启流程中验证。
 - 睡眠恢复后不补发：未验证。`WorkbenchPage` 自动化测试已覆盖超过 60 秒的轮询间隔只重排、不补发，但未执行真实 macOS 睡眠/唤醒流程。
-- 保存失败与重试：未验证。前端自动化测试已覆盖错误提示与重试；Rust 源码包含同目录临时文件、`write_all`、`sync_all` 和 `rename`，但 Rust 测试未运行，也未在真实数据目录制造写入失败。
+- 保存失败与重试：未验证。前端自动化测试已覆盖错误提示、最新状态重试和成功 toast 时机；4 个 Rust 测试已通过，但未在真实 `.app` 数据目录制造写入失败。
 
 ## 对抗性审查
 
@@ -30,6 +31,5 @@
 
 ## 剩余风险
 
-- 当前环境缺少 Rust/Cargo 工具链，Rust 测试和 Tauri `.app` 构建未完成。
-- 因没有 fresh 构建出的 `.app`，剪贴板、通知授权/拒绝、退出/睡眠恢复和保存失败的原生手动验收均未完成。
-- Subagent 服务持续发生 `stream disconnected before completion`；任务 6、7 的独立任务级审查尚需由最终广域审查补齐。
+- macOS 返回 `osascript` 不允许辅助访问（错误 `-1728`），因此剪贴板、通知授权/拒绝、退出/睡眠恢复和保存失败的真实交互验收仍未完成。
+- 最终独立广域审查已完成，两个 Important 代码问题均已修复并复审关闭；仍保留 60 秒提醒边界、Manhattan tie/fallback 和非 finite/非正布局分支缺少直接测试等 Minor。
