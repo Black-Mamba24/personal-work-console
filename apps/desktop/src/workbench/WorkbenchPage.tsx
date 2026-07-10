@@ -42,8 +42,6 @@ type WorkbenchPageProps = {
   platform: PlatformBridge;
 };
 
-type QuickAction = "drawer" | "edit" | "settings";
-
 type GridLayoutItem = {
   i: string;
   x: number;
@@ -199,9 +197,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const workbenchRef = useRef<HTMLElement | null>(null);
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
   const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const quickDrawerTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const quickEditTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const quickSettingsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
   const settingsOpenerRef = useRef<HTMLElement | null>(null);
   const pendingFocusRef = useRef<{ opener: HTMLElement | null; fallback: HTMLElement | null } | null>(null);
@@ -710,19 +705,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
     );
   }
 
-  function handleQuickAction(action: QuickAction) {
-    if (!ready) {
-      return;
-    }
-
-    if (action === "edit") {
-      toggleEditing();
-      return;
-    }
-
-    openSettings();
-  }
-
   function handleHealthReminderRulesChange(instanceId: string, rules: AppState["healthReminderRules"]) {
     withState((state) => {
       const nowIso = new Date().toISOString();
@@ -1069,7 +1051,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
               aria-label="打开设置"
               className="quick-entry__action quick-entry__action--settings"
               onClick={(event) => openSettings(event.currentTarget, true)}
-              ref={quickSettingsTriggerRef}
               style={quickEntryActionStyles.settings}
               tabIndex={quickActionsOpen ? 0 : -1}
               title="设置"
@@ -1080,8 +1061,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
             <button
               aria-label={editingLayout ? "退出布局编辑" : "进入布局编辑"}
               className="quick-entry__action quick-entry__action--edit"
-              onClick={() => handleQuickAction("edit")}
-              ref={quickEditTriggerRef}
+              onClick={toggleEditing}
               style={quickEntryActionStyles.edit}
               tabIndex={quickActionsOpen ? 0 : -1}
               title={editingLayout ? "完成" : "编辑布局"}
@@ -1093,7 +1073,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
               aria-label="打开插件库"
               className="quick-entry__action quick-entry__action--drawer"
               onClick={(event) => openDrawer(event.currentTarget, true)}
-              ref={quickDrawerTriggerRef}
               style={quickEntryActionStyles.drawer}
               tabIndex={quickActionsOpen ? 0 : -1}
               title="插件库"

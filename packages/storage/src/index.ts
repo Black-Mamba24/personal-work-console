@@ -39,11 +39,6 @@ export type AppState = {
   diagnostics: DiagnosticCounters;
 };
 
-export interface StorageAdapter {
-  load(): Promise<AppState | null>;
-  save(state: AppState): Promise<void>;
-}
-
 export function createEmptyAppState(nowIso: string): AppState {
   return {
     workspace: {
@@ -185,16 +180,4 @@ export function decodeAppState(raw: string): AppState {
     healthReminderRules: value.healthReminderRules,
     diagnostics: decodeDiagnostics(value.diagnostics),
   };
-}
-
-export class MemoryStorageAdapter implements StorageAdapter {
-  private state: AppState | null = null;
-
-  async load(): Promise<AppState | null> {
-    return this.state;
-  }
-
-  async save(state: AppState): Promise<void> {
-    this.state = state;
-  }
 }
