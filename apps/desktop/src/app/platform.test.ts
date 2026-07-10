@@ -50,6 +50,22 @@ describe("createTauriPlatformBridge", () => {
     setNotificationPermission("default");
   });
 
+  it("本地状态 JSON 损坏时拒绝加载", async () => {
+    invoke.mockResolvedValue("{bad");
+
+    const bridge = createTauriPlatformBridge();
+
+    await expect(bridge.loadAppState()).rejects.toThrow("本地状态文件无法解析");
+  });
+
+  it("本地状态文件为空时拒绝加载", async () => {
+    invoke.mockResolvedValue("");
+
+    const bridge = createTauriPlatformBridge();
+
+    await expect(bridge.loadAppState()).rejects.toThrow("本地状态文件无法解析");
+  });
+
   it("读取通知权限状态时不会触发系统授权请求", async () => {
     isPermissionGranted.mockResolvedValue(false);
     requestPermission.mockResolvedValue("granted");

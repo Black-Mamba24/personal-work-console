@@ -178,6 +178,8 @@ function createHealthPluginSummary(state: AppState, instanceId: string) {
 
 export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const [appState, setAppState] = useState<AppState | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editingLayout, setEditingLayout] = useState(false);
@@ -206,20 +208,25 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
   useEffect(() => {
     let disposed = false;
+    setLoadError(null);
 
     void (async () => {
-      const savedState = await platform.loadAppState();
-      if (disposed) {
-        return;
+      try {
+        const savedState = await platform.loadAppState();
+        if (!disposed) {
+          setAppState(savedState ?? createEmptyAppState(new Date().toISOString()));
+        }
+      } catch {
+        if (!disposed) {
+          setLoadError("无法读取本地工作台数据。原文件未被覆盖，请修复后重试。");
+        }
       }
-
-      setAppState(savedState ?? createEmptyAppState(new Date().toISOString()));
     })();
 
     return () => {
       disposed = true;
     };
-  }, [platform]);
+  }, [loadAttempt, platform]);
 
   useEffect(() => {
     appStateRef.current = appState;
@@ -820,7 +827,20 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         <section aria-label="工作台" className="workbench" ref={workbenchRef} tabIndex={-1}>
           {appState === null ? (
             <div className="workbench-empty">
-              <p>工作台加载中</p>
+              {loadError ? (
+                <>
+                  <p role="alert">{loadError}</p>
+                  <button
+                    className="secondary-button"
+                    onClick={() => setLoadAttempt((value) => value + 1)}
+                    type="button"
+                  >
+                    重试加载
+                  </button>
+                </>
+              ) : (
+                <p>工作台加载中</p>
+              )}
             </div>
           ) : visiblePlugins.length === 0 ? (
             <div className="workbench-empty">

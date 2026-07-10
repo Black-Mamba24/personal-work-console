@@ -118,6 +118,24 @@ const qrCanvasContext = {
 };
 
 describe("WorkbenchPage", () => {
+  it("状态加载失败时展示错误且允许重试", async () => {
+    const loadAppState = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("invalid app state"))
+      .mockResolvedValueOnce(createEmptyAppState("2026-07-10T00:00:00.000Z"));
+    const saveAppState = vi.fn(async () => undefined);
+
+    render(<WorkbenchPage platform={bridge({ loadAppState, saveAppState })} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法读取本地工作台数据");
+    expect(saveAppState).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "重试加载" }));
+
+    expect(await screen.findByText("还没有工具在工作台上")).toBeInTheDocument();
+    expect(loadAppState).toHaveBeenCalledTimes(2);
+    expect(saveAppState).not.toHaveBeenCalled();
+  });
+
   it("通知发送失败时记录权限失败次数且不增加成功次数，并保持当前规则重排语义", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-09T10:00:00.000Z"));

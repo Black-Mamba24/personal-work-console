@@ -5,7 +5,7 @@ import {
   requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
-import type { AppState } from "@pwc/storage";
+import { decodeAppState, type AppState } from "@pwc/storage";
 
 export type NotificationPayload = {
   title: string;
@@ -49,7 +49,7 @@ export function createTauriPlatformBridge(): PlatformBridge {
   return {
     async loadAppState() {
       const raw = await invoke<string | null>("load_app_state");
-      return raw ? (JSON.parse(raw) as AppState) : null;
+      return raw === null ? null : decodeAppState(raw);
     },
     async saveAppState(state) {
       await invoke("save_app_state", { stateJson: JSON.stringify(state) });

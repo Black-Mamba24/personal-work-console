@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyAppState, MemoryStorageAdapter } from "./index";
+import { createEmptyAppState, decodeAppState, MemoryStorageAdapter } from "./index";
 
 describe("createEmptyAppState", () => {
   it("创建单一主工作台和空插件实例", () => {
@@ -9,6 +9,119 @@ describe("createEmptyAppState", () => {
     expect(state.pluginInstances).toEqual([]);
     expect(state.layout).toEqual([]);
     expect(state.healthReminderRules).toEqual([]);
+  });
+});
+
+describe("decodeAppState", () => {
+  it("拒绝损坏的 JSON", () => {
+    expect(() => decodeAppState("{bad")).toThrow("本地状态文件无法解析");
+  });
+
+  it("拒绝缺少核心数组的状态", () => {
+    expect(() =>
+      decodeAppState('{"workspace":{"id":"main"}}'),
+    ).toThrow("本地状态文件结构无效");
+  });
+
+  it("拒绝当前运行时直接消费的非法嵌套字段", () => {
+    const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
+    state.pluginInstances = [
+      {
+        instanceId: "health-reminder-main",
+        pluginId: "health-reminder",
+        title: "健康提醒",
+        enabled: true,
+        visibleOnWorkbench: true,
+        config: {},
+        lastLayout: {
+          instanceId: "health-reminder-main",
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 3,
+          minW: 3,
+          minH: 2,
+        },
+        createdAt: "2026-07-09T00:00:00.000Z",
+        updatedAt: "2026-07-09T00:00:00.000Z",
+      },
+    ];
+    state.layout = [state.pluginInstances[0].lastLayout!];
+    state.healthReminderRules = [
+      {
+        id: "rule-1",
+        pluginInstanceId: "health-reminder-main",
+        enabled: true,
+        mode: "interval",
+        title: "站起来",
+        message: "喝水走动",
+        intervalMinutes: 45,
+        fixedTime: null,
+        lastTriggeredAt: null,
+        nextTriggerAt: "2026-07-09T00:45:00.000Z",
+        createdAt: "2026-07-09T00:00:00.000Z",
+        updatedAt: "2026-07-09T00:00:00.000Z",
+      },
+    ];
+
+    const invalidStates = [
+      { ...state, workspace: { ...state.workspace, name: 42 } },
+      {
+        ...state,
+        pluginInstances: [{ ...state.pluginInstances[0], enabled: "yes" }],
+      },
+      {
+        ...state,
+        pluginInstances: [{ ...state.pluginInstances[0], config: [] }],
+      },
+      { ...state, layout: [{ ...state.layout[0], w: "4" }] },
+      {
+        ...state,
+        healthReminderRules: [{ ...state.healthReminderRules[0], message: null }],
+      },
+    ];
+
+    for (const invalidState of invalidStates) {
+      expect(() => decodeAppState(JSON.stringify(invalidState))).toThrow(
+        "本地状态文件结构无效",
+      );
+    }
+  });
+
+  it("为旧状态补齐缺失的诊断计数", () => {
+    const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
+    const raw = JSON.stringify({
+      ...state,
+      diagnostics: { pluginInstancesAdded: 3 },
+    });
+
+    expect(decodeAppState(raw).diagnostics).toEqual({
+      pluginInstancesAdded: 3,
+      layoutSaves: 0,
+      healthNotificationsSent: 0,
+      jsonFormatOperations: 0,
+      jsonCompressOperations: 0,
+      qrGenerateOperations: 0,
+      qrDecodeOperations: 0,
+      notificationPermissionFailures: 0,
+    });
+  });
+
+  it("将非法诊断计数回退为零", () => {
+    const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
+    const raw = JSON.stringify({
+      ...state,
+      diagnostics: {
+        ...state.diagnostics,
+        layoutSaves: -1,
+        healthNotificationsSent: "invalid",
+      },
+    });
+
+    expect(decodeAppState(raw).diagnostics).toMatchObject({
+      layoutSaves: 0,
+      healthNotificationsSent: 0,
+    });
   });
 });
 
