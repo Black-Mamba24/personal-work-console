@@ -97,6 +97,75 @@ describe("QrCodePlugin", () => {
     vi.unstubAllGlobals();
   });
 
+  it("选择文件后显示真实文件名且不显示原生文件状态", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: false, text: null, error: "未识别到二维码" });
+    render(<QrCodePlugin platform={bridge()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+
+    const input = screen.getByLabelText("选择二维码图片");
+    const inputClick = vi.spyOn(input as HTMLInputElement, "click");
+    await userEvent.click(screen.getByRole("button", { name: "选择图片" }));
+    expect(inputClick).toHaveBeenCalledTimes(1);
+
+    await userEvent.upload(input, new File(["image"], "code.png", { type: "image/png" }));
+
+    expect(await screen.findByText("code.png")).toBeInTheDocument();
+    expect(screen.queryByText(/No file Selected/i)).not.toBeInTheDocument();
+  });
+
+  it("插件内粘贴图片时使用剪贴板来源", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: false, text: null, error: "未识别到二维码" });
+    render(<QrCodePlugin platform={bridge()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+    const notCancelled = fireEvent.paste(screen.getByTestId("qr-plugin"), {
+      clipboardData: {
+        items: [
+          {
+            kind: "file",
+            type: "image/png",
+            getAsFile: () => new File(["image"], "", { type: "image/png" }),
+          },
+        ],
+      },
+    });
+
+    expect(notCancelled).toBe(false);
+    expect(await screen.findByText("剪贴板图片")).toBeInTheDocument();
+  });
+
+  it("剪贴板没有图片时状态完全不变", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "hello" });
+    render(<QrCodePlugin platform={bridge()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+    await userEvent.upload(
+      screen.getByLabelText("选择二维码图片"),
+      new File(["image"], "code.png", { type: "image/png" }),
+    );
+    expect(await screen.findByDisplayValue("hello")).toBeInTheDocument();
+
+    const notCancelled = fireEvent.paste(screen.getByTestId("qr-plugin"), {
+      clipboardData: { items: [{ kind: "string", type: "text/plain" }] },
+    });
+
+    expect(notCancelled).toBe(true);
+    expect(screen.getByDisplayValue("hello")).toBeInTheDocument();
+    expect(screen.getByText("code.png")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("解码模式移除复制按钮但生成模式保留复制源字符串", async () => {
+    render(<QrCodePlugin platform={bridge()} />);
+
+    expect(screen.getByRole("button", { name: "复制源字符串" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+
+    expect(screen.queryByRole("button", { name: "复制解码字符串" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "复制源字符串" })).not.toBeInTheDocument();
+  });
+
   it("上传非 PNG/JPEG 文件时，仅在上传区域下方显示错误", async () => {
     render(<QrCodePlugin platform={bridge()} />);
 
@@ -109,7 +178,7 @@ describe("QrCodePlugin", () => {
       throw new Error("缺少二维码解码 pane 容器");
     }
 
-    const fileInput = uploadPane.querySelector(".qr-plugin__file-input");
+    const fileInput = within(uploadPane).getByLabelText("选择二维码图片");
     if (!(fileInput instanceof HTMLInputElement)) {
       throw new Error("缺少二维码文件输入");
     }
@@ -134,7 +203,7 @@ describe("QrCodePlugin", () => {
       throw new Error("缺少二维码上传 pane");
     }
 
-    const fileInput = uploadPane.querySelector(".qr-plugin__file-input");
+    const fileInput = within(uploadPane).getByLabelText("选择二维码图片");
     if (!(fileInput instanceof HTMLInputElement)) {
       throw new Error("缺少二维码文件输入");
     }
@@ -174,7 +243,7 @@ describe("QrCodePlugin", () => {
       throw new Error("缺少二维码上传 pane");
     }
 
-    const fileInput = uploadPane.querySelector(".qr-plugin__file-input");
+    const fileInput = within(uploadPane).getByLabelText("选择二维码图片");
     if (!(fileInput instanceof HTMLInputElement)) {
       throw new Error("缺少二维码文件输入");
     }

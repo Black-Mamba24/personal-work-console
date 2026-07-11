@@ -535,8 +535,7 @@ code {
   line-height: 16px;
 }
 
-.qr-plugin__textarea,
-.qr-plugin__file-input {
+.qr-plugin__textarea {
   width: 100%;
   border: 1px solid #d8ddd7;
   border-radius: 8px;
@@ -558,9 +557,26 @@ code {
   background: #f6f7f4;
 }
 
-.qr-plugin__file-input {
-  padding: 8px 10px;
-  background: #ffffff;
+.qr-plugin__file-input-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.qr-plugin__source-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: #69706b;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .qr-plugin__panel {

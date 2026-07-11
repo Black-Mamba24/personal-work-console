@@ -907,7 +907,7 @@ describe("WorkbenchPage", () => {
         throw new Error("缺少二维码上传 pane");
       }
 
-      const fileInput = uploadPane.querySelector(".qr-plugin__file-input");
+      const fileInput = within(uploadPane).getByLabelText("选择二维码图片");
       if (!(fileInput instanceof HTMLInputElement)) {
         throw new Error("缺少二维码文件输入");
       }
