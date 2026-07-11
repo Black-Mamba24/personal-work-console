@@ -2,7 +2,7 @@
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
 - 父迭代：[Change 0003：文档迭代结构](../0003-document-iteration-structure/README.md)
-- 状态：spec 已获用户书面批准，实施计划已形成，尚未开始编码
+- 状态：实现中；除后台通知调度外的计划任务已完成，部分验收与阻塞证据见 review
 - 类型：产品行为、插件交互、桌面品牌与可靠性修复
 
 ## 目标
@@ -50,5 +50,8 @@ PRD 只承担产品参考作用。脑暴完成并经用户确认后，在 `super
 spec 已获得用户书面批准，实施计划见：
 
 - [花生桌面工作台体验与品牌更新实施计划](superpowers/plans/workbench-experience-and-brand-refresh.md)
+- [Change 0004 部分验收与阻塞记录](superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
 
-当前尚未开始编码。
+当前已完成卡片级锁定、插件交互修复、通知发送 capability 与可见错误反馈，以及“花生桌面”品牌更新。真实打包应用在最小化或隐藏后会挂起 WebView，现有前端计时器无法满足后台提醒要求，已命中 spec 第 8.4 节停止条件。
+
+在原生调度方案完成产品确认并修订 spec 前，本 change 保持“实现中”，不得标记为完成。

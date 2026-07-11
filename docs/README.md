@@ -17,7 +17,7 @@ PRD 用于表达产品需求，不直接指导 Codex 编写代码。“增量”
    - 状态：迁移完成；验收结果见[文档迭代目录验收记录](changes/0003-document-iteration-structure/superpowers/reviews/document-iteration-acceptance.md)
 4. [Change 0004：工作台体验与品牌更新](changes/0004-workbench-experience-and-brand-refresh/README.md)
    - 父迭代：`0003-document-iteration-structure`
-   - 状态：spec 已获用户书面批准，实施计划已形成，尚未开始编码；当前全量需求基线仍为 Change 0003
+   - 状态：实现中；除后台通知调度外的计划任务已完成，真实生命周期测试命中 spec 停止条件，详见[部分验收与阻塞记录](changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
 
 ## 当前产品需求参考
 
@@ -29,7 +29,7 @@ Change 0003 是最后一份全量产品需求基线：
 - [二维码生成器插件需求](changes/0003-document-iteration-structure/prd/plugins/qr-code-generator.md)
 - [文档迭代治理 PRD](changes/0003-document-iteration-structure/prd/document-iteration-prd.md)
 
-Change 0004 已形成相对该基线的[已确认增量产品需求](changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md)；在验收收口前，它属于当前迭代文档而不是新的全量基线。
+Change 0004 已形成相对该基线的[已确认增量产品需求](changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md)；当前仍在实现中，在后台通知阻塞解除并完成真实 `.app` 验收前，它不是已经收口的需求基线。
 
 Change 0004 的[实施 spec](changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md)已获用户书面批准；实施应严格使用当前 change 的[单一计划](changes/0004-workbench-experience-and-brand-refresh/superpowers/plans/workbench-experience-and-brand-refresh.md)。
 
