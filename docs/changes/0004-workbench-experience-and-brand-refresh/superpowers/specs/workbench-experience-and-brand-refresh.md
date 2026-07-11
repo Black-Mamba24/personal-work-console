@@ -3,7 +3,7 @@
 ## 1. 文档状态
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
-- 状态：待用户书面审阅
+- 状态：已获用户书面批准
 - 日期：2026-07-11
 - 产品参考：[Change 0004 增量产品需求](../../prd/iteration-prd.md)
 - Logo 参考：[皇冠花生 Logo 概念稿](../../assets/peanut-logo-concept.png)

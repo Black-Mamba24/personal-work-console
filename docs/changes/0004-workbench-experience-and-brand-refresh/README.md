@@ -2,7 +2,7 @@
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
 - 父迭代：[Change 0003：文档迭代结构](../0003-document-iteration-structure/README.md)
-- 状态：产品需求与设计已确认，spec 待用户书面审阅
+- 状态：spec 已获用户书面批准，实施计划已形成，尚未开始编码
 - 类型：产品行为、插件交互、桌面品牌与可靠性修复
 
 ## 目标
@@ -47,4 +47,8 @@ PRD 只承担产品参考作用。脑暴完成并经用户确认后，在 `super
 - [花生桌面工作台体验与品牌更新技术规格](superpowers/specs/workbench-experience-and-brand-refresh.md)
 - [皇冠花生 Logo 概念稿](assets/peanut-logo-concept.png)
 
-spec 尚未获得用户书面审阅确认，因此当前不得进入实施或编写实施计划。
+spec 已获得用户书面批准，实施计划见：
+
+- [花生桌面工作台体验与品牌更新实施计划](superpowers/plans/workbench-experience-and-brand-refresh.md)
+
+当前尚未开始编码。
