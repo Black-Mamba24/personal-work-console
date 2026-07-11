@@ -1,5 +1,13 @@
 use chrono::{DateTime, Duration, Local, LocalResult, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
+use std::sync::{
+    mpsc::{self, RecvTimeoutError},
+    Arc, Mutex,
+};
+use std::thread;
+use std::time::Duration as StdDuration;
+use tauri::AppHandle;
+use tauri_plugin_notification::NotificationExt;
 
 const SUSPEND_GAP_SECONDS: i64 = 10;
 
@@ -34,6 +42,176 @@ pub(crate) struct SchedulerRuntime {
     pub notifications_sent_delta: u64,
     pub notification_failures_delta: u64,
     pub runtime_error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HealthReminderRuntimeSnapshot {
+    pub version: u64,
+    pub rules: Vec<HealthReminderRule>,
+    pub notifications_sent_delta: u64,
+    pub notification_failures_delta: u64,
+    pub runtime_error: Option<String>,
+}
+
+pub(crate) enum SchedulerCommand {
+    Replace {
+        version: u64,
+        rules: Vec<HealthReminderRule>,
+        acknowledged: mpsc::SyncSender<Result<(), String>>,
+    },
+    ClearError {
+        acknowledged: mpsc::SyncSender<Result<(), String>>,
+    },
+}
+
+#[derive(Clone)]
+pub(crate) struct SchedulerHandle {
+    sender: mpsc::Sender<SchedulerCommand>,
+    runtime: Arc<Mutex<SchedulerRuntime>>,
+}
+
+impl SchedulerHandle {
+    pub(crate) fn sync_rules_json(&self, version: u64, rules_json: &str) -> Result<(), String> {
+        let rules: Vec<HealthReminderRule> =
+            serde_json::from_str(rules_json).map_err(|error| error.to_string())?;
+        let now = Utc::now();
+        for rule in &rules {
+            calculate_next_trigger_at(rule, now)?;
+        }
+        self.sync_rules(version, rules)
+    }
+
+    pub(crate) fn sync_rules(
+        &self,
+        version: u64,
+        rules: Vec<HealthReminderRule>,
+    ) -> Result<(), String> {
+        let (acknowledged, receiver) = mpsc::sync_channel(1);
+        self.sender
+            .send(SchedulerCommand::Replace {
+                version,
+                rules,
+                acknowledged,
+            })
+            .map_err(|_| "提醒调度线程不可用".to_string())?;
+        wait_for_acknowledgement(receiver)
+    }
+
+    pub(crate) fn take_snapshot(&self) -> Result<HealthReminderRuntimeSnapshot, String> {
+        let mut runtime = self
+            .runtime
+            .lock()
+            .map_err(|_| "提醒调度状态不可用".to_string())?;
+
+        Ok(HealthReminderRuntimeSnapshot {
+            version: runtime.version,
+            rules: runtime.rules.clone(),
+            notifications_sent_delta: std::mem::take(&mut runtime.notifications_sent_delta),
+            notification_failures_delta: std::mem::take(&mut runtime.notification_failures_delta),
+            runtime_error: runtime.runtime_error.clone(),
+        })
+    }
+
+    pub(crate) fn clear_runtime_error(&self) -> Result<(), String> {
+        let (acknowledged, receiver) = mpsc::sync_channel(1);
+        self.sender
+            .send(SchedulerCommand::ClearError { acknowledged })
+            .map_err(|_| "提醒调度线程不可用".to_string())?;
+        wait_for_acknowledgement(receiver)
+    }
+}
+
+fn wait_for_acknowledgement(receiver: mpsc::Receiver<Result<(), String>>) -> Result<(), String> {
+    receiver
+        .recv_timeout(StdDuration::from_secs(2))
+        .map_err(|_| "提醒调度线程无响应".to_string())?
+}
+
+pub(crate) fn process_command(runtime: &mut SchedulerRuntime, command: SchedulerCommand) {
+    match command {
+        SchedulerCommand::Replace {
+            version,
+            rules,
+            acknowledged,
+        } => {
+            runtime.version = version;
+            runtime.rules = rules;
+            let _ = acknowledged.send(Ok(()));
+        }
+        SchedulerCommand::ClearError { acknowledged } => {
+            runtime.runtime_error = None;
+            let _ = acknowledged.send(Ok(()));
+        }
+    }
+}
+
+pub(crate) fn start(app: AppHandle) -> SchedulerHandle {
+    let (sender, receiver) = mpsc::channel();
+    let runtime = Arc::new(Mutex::new(SchedulerRuntime::default()));
+    let thread_runtime = Arc::clone(&runtime);
+
+    thread::spawn(move || run_scheduler_loop(app, receiver, thread_runtime));
+
+    SchedulerHandle { sender, runtime }
+}
+
+fn run_scheduler_loop(
+    app: AppHandle,
+    receiver: mpsc::Receiver<SchedulerCommand>,
+    runtime: Arc<Mutex<SchedulerRuntime>>,
+) {
+    let mut previous_check_at = Utc::now();
+
+    loop {
+        match receiver.recv_timeout(StdDuration::from_secs(1)) {
+            Ok(command) => {
+                if !process_received_commands(&runtime, command, &receiver) {
+                    break;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+
+        let now = Utc::now();
+        let mut scheduler_runtime = match runtime.lock() {
+            Ok(runtime) => runtime,
+            Err(_) => break,
+        };
+
+        advance_runtime(&mut scheduler_runtime, previous_check_at, now, |rule| {
+            send_notification(&app, rule)
+        });
+        previous_check_at = now;
+    }
+}
+
+fn process_received_commands(
+    runtime: &Arc<Mutex<SchedulerRuntime>>,
+    command: SchedulerCommand,
+    receiver: &mpsc::Receiver<SchedulerCommand>,
+) -> bool {
+    let mut scheduler_runtime = match runtime.lock() {
+        Ok(runtime) => runtime,
+        Err(_) => return false,
+    };
+
+    process_command(&mut scheduler_runtime, command);
+    while let Ok(command) = receiver.try_recv() {
+        process_command(&mut scheduler_runtime, command);
+    }
+
+    true
+}
+
+fn send_notification(app: &AppHandle, rule: &HealthReminderRule) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(rule.title.clone())
+        .body(rule.message.clone())
+        .show()
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn format_utc(value: DateTime<Utc>) -> String {
@@ -362,5 +540,91 @@ mod tests {
             select_future_local_candidate(LocalResult::Ambiguous(first, second), now),
             Some(second.with_timezone(&Utc)),
         );
+    }
+
+    fn test_handle(mut runtime: SchedulerRuntime) -> SchedulerHandle {
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        runtime.version = 1;
+        SchedulerHandle {
+            sender,
+            runtime: std::sync::Arc::new(std::sync::Mutex::new(runtime)),
+        }
+    }
+
+    fn runtime_with_counters(sent: u64, failed: u64) -> SchedulerRuntime {
+        SchedulerRuntime {
+            version: 1,
+            notifications_sent_delta: sent,
+            notification_failures_delta: failed,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn taking_snapshot_consumes_diagnostics_once() {
+        let handle = test_handle(runtime_with_counters(2, 1));
+
+        let first = handle.take_snapshot().expect("首次快照应成功");
+        let second = handle.take_snapshot().expect("第二次快照应成功");
+
+        assert_eq!(
+            (
+                first.notifications_sent_delta,
+                first.notification_failures_delta
+            ),
+            (2, 1)
+        );
+        assert_eq!(
+            (
+                second.notifications_sent_delta,
+                second.notification_failures_delta
+            ),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn invalid_rule_json_does_not_replace_current_runtime() {
+        let handle = test_handle(runtime_with(interval_rule("2026-07-11T10:01:00Z")));
+
+        assert!(handle.sync_rules_json(2, "{bad").is_err());
+        assert_eq!(handle.take_snapshot().unwrap().version, 1);
+    }
+
+    #[test]
+    fn replace_and_clear_commands_mutate_only_intended_runtime_fields() {
+        let mut runtime = runtime_with(interval_rule("2026-07-11T10:01:00Z"));
+        runtime.runtime_error = Some("denied".into());
+        runtime.notifications_sent_delta = 2;
+        let mut replacement = interval_rule("2026-07-11T11:01:00Z");
+        replacement.title = "新标题".into();
+        let (replace_tx, replace_rx) = std::sync::mpsc::sync_channel(1);
+
+        process_command(
+            &mut runtime,
+            SchedulerCommand::Replace {
+                version: 2,
+                rules: vec![replacement],
+                acknowledged: replace_tx,
+            },
+        );
+
+        assert_eq!(replace_rx.recv().unwrap(), Ok(()));
+        assert_eq!(runtime.version, 2);
+        assert_eq!(runtime.rules[0].title, "新标题");
+        assert_eq!(runtime.notifications_sent_delta, 2);
+        assert_eq!(runtime.runtime_error.as_deref(), Some("denied"));
+
+        let (clear_tx, clear_rx) = std::sync::mpsc::sync_channel(1);
+        process_command(
+            &mut runtime,
+            SchedulerCommand::ClearError {
+                acknowledged: clear_tx,
+            },
+        );
+
+        assert_eq!(clear_rx.recv().unwrap(), Ok(()));
+        assert_eq!(runtime.runtime_error, None);
+        assert_eq!(runtime.version, 2);
     }
 }

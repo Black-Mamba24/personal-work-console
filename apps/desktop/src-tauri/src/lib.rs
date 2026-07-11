@@ -3,7 +3,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-#[cfg(test)]
 mod health_scheduler;
 
 fn data_file_path_from_dir(dir: PathBuf) -> Result<PathBuf, String> {
@@ -63,15 +62,46 @@ fn save_app_state(app: AppHandle, state_json: String) -> Result<(), String> {
     save_app_state_to_path(&path, &state_json)
 }
 
+#[tauri::command]
+fn sync_health_reminder_rules(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+    version: u64,
+    rules_json: String,
+) -> Result<(), String> {
+    scheduler.sync_rules_json(version, &rules_json)
+}
+
+#[tauri::command]
+fn take_health_reminder_runtime_snapshot(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+) -> Result<health_scheduler::HealthReminderRuntimeSnapshot, String> {
+    scheduler.take_snapshot()
+}
+
+#[tauri::command]
+fn clear_health_reminder_runtime_error(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+) -> Result<(), String> {
+    scheduler.clear_runtime_error()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            let scheduler = health_scheduler::start(app.handle().clone());
+            app.manage(scheduler);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            clear_health_reminder_runtime_error,
             get_data_file_path,
             load_app_state,
-            save_app_state
+            save_app_state,
+            sync_health_reminder_rules,
+            take_health_reminder_runtime_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("运行 Tauri 应用失败");
