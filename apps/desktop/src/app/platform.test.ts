@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { HealthReminderRule } from "@pwc/storage";
 import { createTauriPlatformBridge } from "./platform";
 
 const {
@@ -38,6 +39,23 @@ function setNotificationPermission(permission: NotificationPermission) {
     configurable: true,
     value: MockNotification,
   });
+}
+
+function intervalRule(): HealthReminderRule {
+  return {
+    id: "rule-1",
+    pluginInstanceId: "health-reminder-main",
+    enabled: true,
+    mode: "interval",
+    title: "站起来",
+    message: "喝水走动",
+    intervalMinutes: 1,
+    fixedTime: null,
+    lastTriggeredAt: null,
+    nextTriggerAt: "2026-07-11T10:01:00.000Z",
+    createdAt: "2026-07-11T10:00:00.000Z",
+    updatedAt: "2026-07-11T10:00:00.000Z",
+  };
 }
 
 describe("createTauriPlatformBridge", () => {
@@ -128,5 +146,41 @@ describe("createTauriPlatformBridge", () => {
     await expect(
       bridge.sendDesktopNotification({ title: "站起来", body: "喝水走动" }),
     ).rejects.toThrow("sync failure");
+  });
+
+  it("同步完整健康提醒规则到原生调度器", async () => {
+    invoke.mockResolvedValue(undefined);
+    const rules = [intervalRule()];
+
+    await createTauriPlatformBridge().syncHealthReminderRules(3, rules);
+
+    expect(invoke).toHaveBeenCalledWith("sync_health_reminder_rules", {
+      version: 3,
+      rulesJson: JSON.stringify(rules),
+    });
+  });
+
+  it("读取原生运行时快照", async () => {
+    const snapshot = {
+      version: 3,
+      rules: [intervalRule()],
+      notificationsSentDelta: 1,
+      notificationFailuresDelta: 0,
+      runtimeError: null,
+    };
+    invoke.mockResolvedValue(snapshot);
+
+    await expect(
+      createTauriPlatformBridge().takeHealthReminderRuntimeSnapshot(),
+    ).resolves.toEqual(snapshot);
+    expect(invoke).toHaveBeenCalledWith("take_health_reminder_runtime_snapshot");
+  });
+
+  it("清除原生运行时错误", async () => {
+    invoke.mockResolvedValue(undefined);
+
+    await createTauriPlatformBridge().clearHealthReminderRuntimeError();
+
+    expect(invoke).toHaveBeenCalledWith("clear_health_reminder_runtime_error");
   });
 });

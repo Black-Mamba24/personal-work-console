@@ -5,7 +5,7 @@ import {
   requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
-import { decodeAppState, type AppState } from "@pwc/storage";
+import { decodeAppState, type AppState, type HealthReminderRule } from "@pwc/storage";
 
 export type NotificationPayload = {
   title: string;
@@ -13,6 +13,14 @@ export type NotificationPayload = {
 };
 
 export type NotificationPermissionStatus = "granted" | "denied" | "prompt";
+
+export type HealthReminderRuntimeSnapshot = {
+  version: number;
+  rules: HealthReminderRule[];
+  notificationsSentDelta: number;
+  notificationFailuresDelta: number;
+  runtimeError: string | null;
+};
 
 export function resolveNotificationPermissionStatus(
   granted: boolean,
@@ -36,6 +44,9 @@ export interface PlatformBridge {
   getNotificationPermissionStatus(): Promise<NotificationPermissionStatus>;
   requestNotificationPermission(): Promise<NotificationPermissionStatus>;
   sendDesktopNotification(payload: NotificationPayload): Promise<void>;
+  syncHealthReminderRules(version: number, rules: HealthReminderRule[]): Promise<void>;
+  takeHealthReminderRuntimeSnapshot(): Promise<HealthReminderRuntimeSnapshot>;
+  clearHealthReminderRuntimeError(): Promise<void>;
   writeClipboard(text: string): Promise<void>;
 }
 
@@ -76,6 +87,18 @@ export function createTauriPlatformBridge(): PlatformBridge {
       }
 
       sendNotification({ title: payload.title, body: payload.body });
+    },
+    async syncHealthReminderRules(version, rules) {
+      await invoke("sync_health_reminder_rules", {
+        version,
+        rulesJson: JSON.stringify(rules),
+      });
+    },
+    async takeHealthReminderRuntimeSnapshot() {
+      return invoke<HealthReminderRuntimeSnapshot>("take_health_reminder_runtime_snapshot");
+    },
+    async clearHealthReminderRuntimeError() {
+      await invoke("clear_health_reminder_runtime_error");
     },
     async writeClipboard(text) {
       await writeText(text);

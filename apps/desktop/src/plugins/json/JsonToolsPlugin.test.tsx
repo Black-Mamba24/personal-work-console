@@ -12,6 +12,15 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
     getNotificationPermissionStatus: vi.fn(async () => "granted" as const),
     requestNotificationPermission: vi.fn(async () => "granted" as const),
     sendDesktopNotification: vi.fn(async () => undefined),
+    syncHealthReminderRules: vi.fn(async () => undefined),
+    takeHealthReminderRuntimeSnapshot: vi.fn(async () => ({
+      version: 0,
+      rules: [],
+      notificationsSentDelta: 0,
+      notificationFailuresDelta: 0,
+      runtimeError: null,
+    })),
+    clearHealthReminderRuntimeError: vi.fn(async () => undefined),
     writeClipboard: vi.fn(async () => undefined),
     ...overrides,
   };
