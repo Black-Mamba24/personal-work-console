@@ -3,7 +3,7 @@
 ## 1. 文档状态
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
-- 状态：已获用户书面批准
+- 状态：原始 spec 已获批准；原生提醒调度修订已按批准方案写入，待用户书面复核
 - 日期：2026-07-11
 - 产品参考：[Change 0004 增量产品需求](../../prd/iteration-prd.md)
 - Logo 参考：[皇冠花生 Logo 概念稿](../../assets/peanut-logo-concept.png)
@@ -28,6 +28,7 @@
 - 让插件内容操作与工作台拖动彻底隔离。
 - 完成三个插件的已确认交互调整。
 - 查清并修复真实 macOS 通知链路，禁止继续以 mock 测试代替原生验收。
+- 把提醒计时从会随 WebView 挂起的页面计时器迁移到应用进程内的 Rust 调度器。
 - 将所有用户可见品牌统一为“花生桌面”，同时保留数据连续性。
 
 ### 3.2 成功标准
@@ -45,7 +46,8 @@
 - 不删除设置弹窗及其底层能力，只移除当前入口。
 - 不新增窗口最小尺寸限制。
 - 不持久化 JSON 输入输出、二维码图片、解码结果、Toast 或通知权限状态。
-- 不预先迁移到 Rust 定时器、系统级定时通知或退出后仍运行的后台任务。
+- 不使用应用退出后仍会触发的系统级预约通知或独立后台进程。
+- 不让 Rust 接管完整 `AppState`，不新增第二个持久化状态文件。
 - 不重构与本次行为无关的工作台、插件协议或原型代码。
 
 ## 5. 总体架构
@@ -55,9 +57,11 @@
 - `@pwc/plugin-contract`：声明布局和插件协议。
 - `@pwc/storage`：解码、迁移并返回规范化的本地状态。
 - `@pwc/workbench-core`：实现添加、恢复、移除、锁定和布局更新等纯状态变换。
-- `apps/desktop`：负责 React 交互、Tauri 平台桥接、品牌配置和原生验收。
+- `apps/desktop`：负责 React 交互、Tauri 平台桥接、应用进程内提醒调度、品牌配置和原生验收。
 
-本次不增加新的跨层抽象。只有卡片级锁定这种已经形成稳定业务语义的状态变换进入 `workbench-core`；Toast、文件选择、通知权限展示等临时界面状态继续留在对应 React 组件。
+新增的 `health_scheduler.rs` 只承担健康提醒运行时调度：接收当前规则快照、在 Rust 进程内计时、调用原生通知、保存本次进程的运行时结果。它不读写完整工作台状态，不建立独立持久化文件，也不成为新的通用任务调度框架。
+
+`WorkbenchPage` 继续拥有并持久化 `AppState`。前端启动和规则变更时把健康提醒规则同步给 Rust；前端可运行时定期取回原生运行时快照并合并 `lastTriggeredAt`、`nextTriggerAt`、诊断增量和运行时错误。现有页面到期检查和 `sendDesktopNotification` 调度路径必须删除，保证每条规则只有一个调度所有者。
 
 ## 6. 数据模型与迁移
 
@@ -106,6 +110,25 @@ type LayoutItem = {
 - 移动结束、缩放结束和锁定切换后保存完整最新状态。
 - 继续使用现有串行保存队列，不为锁定状态建立第二套持久化通道。
 - 快速连续操作时，后一次保存必须等待前一次完成，并最终落盘最新状态。
+
+### 6.5 原生提醒运行时状态
+
+不修改持久化的 `HealthReminderRule` 或 `AppState` schema。Rust 使用与现有规则字段一一对应的序列化结构，并在内存中维护：
+
+```text
+HealthReminderRuntimeSnapshot
+  version: u64
+  rules: HealthReminderRule[]
+  notificationsSentDelta: u64
+  notificationFailuresDelta: u64
+  runtimeError: string | null
+```
+
+- `version` 由当前页面实例从 1 开始，在每次规则集合发生产品级变化时递增，并随完整规则数组同步给 Rust。它是防止旧快照回写的匹配令牌，不是持久化 schema version；Rust 接受任意新同步值，不按数值大小拒绝页面重载后的新会话。
+- Rust 更新上次与下次触发时间时保留当前 `version`；旧版本快照不得覆盖前端的新规则集合。
+- 两个诊断字段是自上次成功读取快照以来的增量。读取命令在同一把 Rust 互斥锁内返回并清零增量，避免前端轮询重复计数。
+- `runtimeError` 是进程内状态，不写入 `AppState`；后续发送成功或显式清除后变为 `null`。
+- 应用在隐藏状态直接退出时，尚未被前端取回的运行时触发时间与诊断增量允许丢失。规则配置仍已持久化；下次启动按“错过提醒不补发”重算，因此不得产生补发或重复通知。
 
 ## 7. 工作台交互
 
@@ -180,11 +203,18 @@ type LayoutItem = {
 
 权限查询 Promise 必须捕获异常，不能让状态永久停留在无提示的 `null`。授权请求仍只能由用户点击触发，不在页面加载、后台检查或规则到期时自动弹出系统授权框。
 
+最终 capability 只保留前端仍会调用的通知权限：
+
+- `notification:allow-is-permission-granted`
+- `notification:allow-request-permission`
+
+页面到期发送迁移到 Rust 后，删除不再需要的 `notification:allow-notify`，避免保留无调用方的前端发送权限。
+
 ### 8.3 通知发送失败
 
-- Workbench 调度器捕获发送异常后，继续增加失败诊断计数并按现有规则计算下一次触发，避免每 30 秒重复发送同一条失败提醒。
-- 同时设置非持久化的健康通知运行时错误，并传给健康提醒插件显示。
-- 任意后续通知成功，或权限状态重新读取为 `granted` 后，清除该运行时错误。
+- Rust 调度器捕获原生通知发送异常后，增加失败诊断增量并计算下一次触发，避免重复发送同一个已到期时间。
+- 失败信息写入原生运行时快照；前端恢复运行并读取快照后，把它作为非持久化错误传给健康提醒插件显示。
+- 任意后续原生通知成功时，Rust 清除运行时错误。权限状态重新读取为 `granted` 时，前端调用原生清除命令并同步清除当前界面错误。
 - 运行时错误不写入 `AppState`，因为它描述的是当前系统环境而不是产品配置。
 
 ### 8.4 原生根因诊断门禁
@@ -197,7 +227,12 @@ type LayoutItem = {
 4. `sendNotification` 是否执行或抛错。
 5. macOS 是否出现应用通知条目。
 
-当前高可信假设是原生权限路径未完成真实验收：现有 58 个相关测试全部通过，但历史 review 明确没有验证真实授权和通知；当前 capability 也与 Tauri 官方推荐的 `notification:default` 配置不同。
+诊断已在 2026-07-11 完成，证据记录在当前 change 的部分验收 review：
+
+- 真实状态文件中的 1 分钟规则持续重排，成功计数累计但用户没有看到通知。
+- `@tauri-apps/plugin-notification@2.3.3` 的前端发送路径没有把异步 IPC 拒绝传播给调用方；原 capability 缺少 `notification:allow-notify`。本次已补齐最小发送权限并增加可见发送错误。
+- 打包 `.app` 被遮挡或隐藏后，WebKit 进入 `Background` 和 `Suspended`，页面计时器与状态推进停止。
+- 因此失败边界同时包含已修复的 capability 问题和仍未解决的 WebView 生命周期问题。
 
 该假设必须用一次最小变量测试确认：
 
@@ -205,6 +240,75 @@ type LayoutItem = {
 - 如果失败边界是权限状态解析，修复状态来源与异常处理，不同时修改调度器。
 - 如果失败边界是通知构造或发送，修复平台桥接，不同时迁移计时架构。
 - 如果前台成功而最小化或隐藏失败，并且证据证明 WebView 计时器暂停，则停止实施并先修订本 spec；不得未经设计直接引入 Rust 调度器。
+
+上述停止条件已经触发。用户随后批准“应用进程内 Rust 调度器”方案及“睡眠错过不补发”分支，本次修订完成后方可继续实现。
+
+### 8.5 原生调度器边界
+
+在 `apps/desktop/src-tauri/src/health_scheduler.rs` 创建单一用途的进程内调度器：
+
+- Tauri `setup` 阶段在通知插件初始化后启动一个 Rust 线程，并把命令发送端和共享运行时快照注册为 managed state。
+- 调度线程持有 `AppHandle`、当前 `version`、完整健康提醒规则副本、上次检查时间、诊断增量和运行时错误。
+- 使用标准库 channel 接收规则替换和错误清除命令；不引入 Tokio 调度层、数据库、系统 daemon 或第二个后台进程。
+- 应用进程结束时线程随进程结束，不安排退出后仍有效的系统通知。
+- 桌面通知只从 Rust 调度线程调用 `tauri_plugin_notification::NotificationExt` 的即时 `builder().title().body().show()`；前端不得再调用 `sendNotification` 发送到期提醒。
+
+调度线程每秒检查一次。每次循环先处理已经到达的规则替换命令，再检查 due rule，确保已确认的最新规则优先于旧调度结果。同步 command 等待调度线程确认的上限为 2 秒；超时返回错误，前端进入可见失败与重试流程。
+
+### 8.6 规则同步与平台接口
+
+`PlatformBridge` 移除仅供旧页面调度使用的 `sendDesktopNotification`，增加：
+
+```ts
+type HealthReminderRuntimeSnapshot = {
+  version: number;
+  rules: HealthReminderRule[];
+  notificationsSentDelta: number;
+  notificationFailuresDelta: number;
+  runtimeError: string | null;
+};
+
+interface PlatformBridge {
+  syncHealthReminderRules(version: number, rules: HealthReminderRule[]): Promise<void>;
+  takeHealthReminderRuntimeSnapshot(): Promise<HealthReminderRuntimeSnapshot>;
+  clearHealthReminderRuntimeError(): Promise<void>;
+}
+```
+
+对应 Tauri commands：
+
+- `sync_health_reminder_rules(version, rules_json)`：完整解析并校验规则后，把替换命令发送给调度线程；只有调度线程确认采用新版本后命令才成功返回。解析、校验、channel 或确认超时都返回错误，且不得替换上一个可用调度。
+- `take_health_reminder_runtime_snapshot()`：在互斥锁内克隆当前版本、规则和错误，取出并清零两个诊断增量。
+- `clear_health_reminder_runtime_error()`：清除 Rust 快照中的旧发送错误，不修改规则或诊断。
+
+前端行为：
+
+1. 加载并完成错过提醒重排后，把本地版本递增并同步完整规则。
+2. 创建、编辑、启用、停用或删除规则时，在更新 React 状态并进入现有保存队列的同一操作中，先同步递增本地 `version`，再异步发送完整新规则；原生同步不得阻塞本地保存。同步失败时保留用户编辑和本地保存，但展示“提醒调度同步失败”。
+3. 布局、锁定或其他非健康规则保存不得重建原生调度版本。
+4. 页面可运行时每 5 秒读取一次原生快照；`visibilitychange` 回到可见状态时立即读取一次。使用 running guard，禁止并发读取导致诊断增量竞争。
+5. 快照 `version` 等于前端当前版本时，按规则 ID 合并 `lastTriggeredAt` 和 `nextTriggerAt`；版本不等时忽略规则运行时字段，并重新同步前端最新规则。初始规则同步成功前不得启动快照轮询。
+6. 两个诊断增量无论规则版本是否一致都只应用一次；快照错误更新非持久化界面错误。
+7. 合并原生运行时字段后通过现有串行保存队列写回 `app-state.json`，但不得把这次合并再次当作规则定义变化同步给 Rust。
+
+初始或后续同步失败时，页面可运行期间每 5 秒重试同步当前最新版本；`visibilitychange` 回到可见状态时立即重试一次。同步成功后停止重试并恢复快照轮询。所有重试始终发送当前 `appStateRef` 中的最新规则，不保留失败请求的旧数组。
+
+### 8.7 到期、睡眠与时间计算
+
+- 启用且 `nextTriggerAt <= now` 的规则在正常连续检查中到期；同一轮中的多条规则逐条尝试发送，各自记录成功或失败。
+- 每次尝试后都设置 `lastTriggeredAt = now`，并以 `now` 为基准计算下一次时间；发送失败也前移调度，不能在下一秒重复同一个到期点。
+- 间隔规则的下一次时间是 `now + intervalMinutes`。
+- 固定时间规则按 macOS 当前本地时区计算严格晚于 `now` 的下一次本地日期时间；必须覆盖跨日，并为夏令时不存在或重复的本地时间选择下一个有效未来时间，不得产生过去时间或 panic。
+- 调度线程保存上次 UTC 检查时间。两次检查间隔超过 10 秒视为进程暂停或系统睡眠恢复；本轮不发送任何已过期规则，只把它们的下一次时间基于当前时间重算到未来。
+- 无效或禁用规则不发送。同步入口拒绝无法解析的时间、非正数间隔或缺少对应计划值的规则，保留上一个有效调度并返回可见错误。
+
+### 8.8 防重复与退出语义
+
+- 删除 `WorkbenchPage` 当前 `setInterval` 到期检查、`lastHealthCheckAtRef` 和直接发送循环，Rust 是唯一到期调度所有者。
+- 每次规则定义变化时，前端同步递增的整体 `version`。旧版本快照不能覆盖新规则，也不能恢复已经删除的规则。
+- 调度线程串行处理规则替换和到期检查；`sync_health_reminder_rules` 只有在新规则已生效后返回。已经进入原生 `show()` 的单次发送不能撤销，但其旧版本结果不得产生后续调度或覆盖新版本。
+- 窗口最小化、隐藏或 WebView 挂起不影响 Rust 线程；完全退出应用进程立即终止线程，未到期提醒不再触发。
+- 隐藏状态直接退出时不强制写入运行时快照。重启加载旧的 `nextTriggerAt` 后，现有 `rescheduleMissedRules` 必须跳过错过时间并同步未来时间，避免补发和重复。
 
 ## 9. JSON 工具
 
@@ -306,11 +410,15 @@ type LayoutItem = {
 
 ### 12.3 Tauri 与品牌
 
+- `apps/desktop/src-tauri/Cargo.toml`
+- `apps/desktop/src-tauri/Cargo.lock`
+- `apps/desktop/src-tauri/src/health_scheduler.rs`
+- `apps/desktop/src-tauri/src/lib.rs`
 - `apps/desktop/src-tauri/tauri.conf.json`
 - `apps/desktop/src-tauri/capabilities/default.json`，仅在根因证据要求时修改
 - `apps/desktop/src-tauri/icons/*`
 
-不应修改 `prototypes/`，也不应新增运行时依赖。
+原生调度只允许增加当前 Rust 模块直接需要的 `serde`、`serde_json` 和 `chrono`；不得引入新的异步运行时、数据库或调度框架。不应修改 `prototypes/`。
 
 ## 13. 自动化验证计划
 
@@ -336,8 +444,22 @@ type LayoutItem = {
 ### 13.3 平台与配置
 
 - 权限 `granted`、`prompt`、`denied` 与查询异常。
-- 通知发送成功和同步抛错。
+- 规则同步成功、解析/校验失败、channel 失败和版本替换。
+- 原生快照只消费一次诊断增量，旧版本规则字段不覆盖前端新规则。
+- 前端恢复可见时拉取快照；非规则状态保存不重建调度版本。
 - 产品名、窗口标题、宽高和 identifier 配置断言或有针对性的配置检查。
+
+### 13.4 Rust 调度器
+
+- 正常连续检查中，1 分钟间隔规则只发送一次并把下一次时间推进到未来。
+- 同一轮多条规则分别发送；单条失败不阻止其他规则，成功和失败增量准确。
+- 发送失败仍推进下一次时间，下一轮不重复同一到期点。
+- 检查间隔超过 10 秒时不发送过期规则，只重排下一次时间。
+- 禁用、无下一次时间和无效规则不发送；无效同步保留上一个有效版本。
+- 固定时间规则覆盖同日未来、跨日、夏令时无效/重复本地时间，不返回过去时间。
+- 规则替换优先于下一轮到期检查；旧版本运行时结果不能继续调度。
+- 读取快照原子取出并清零诊断增量，第二次读取不重复返回。
+- 清除运行时错误不改变规则、版本或诊断增量。
 
 ## 14. 原生与构建验证计划
 
@@ -350,7 +472,9 @@ type LayoutItem = {
 5. Tauri `.app` 构建。
 6. 启动 `花生桌面.app`，确认旧状态加载、默认窗口和图标。
 7. 真实剪贴板验证：JSON 自动复制与二维码图片粘贴。
-8. 真实通知验证：首次授权、前台 1 分钟、最小化 1 分钟、隐藏 1 分钟、完全退出不触发。
+8. 真实通知验证：首次授权、前台 1 分钟、最小化 1 分钟、隐藏 1 分钟、状态切换不重复、完全退出不触发。
+9. 睡眠验证：设置 1 分钟提醒后让 Mac 睡眠超过一个周期，唤醒时不补发，下一次时间重算到未来并在后续正常周期通知。
+10. 规则并发验证：在临近到期时编辑或删除规则，确认旧版本结果不覆盖新规则、不恢复删除项，后续只按最新规则触发。
 
 如果真实 GUI 自动化仍受辅助访问限制，必须由人工执行并把步骤、结果和系统状态写入当前 change 的 review；不能用 mock 测试替代，也不能把 change 标记完成。
 
@@ -368,11 +492,15 @@ type LayoutItem = {
 - 品牌更名是否改变 identifier 或数据目录？
 - 通知权限失败是否仍可能只增加隐藏计数？
 - 最小化或隐藏时未通知，是否被错误归因于权限而忽略计时器证据？
+- 页面计时器是否仍残留并与 Rust 调度器产生双重通知？
+- 原生快照读取是否会重复累计诊断，或用旧版本覆盖刚编辑/删除的规则？
+- 睡眠恢复是否错误补发过期提醒，或重排到仍在过去的时间？
+- 应用完全退出后是否仍存在系统预约通知或独立后台线程？
 
 ## 16. 实施门禁
 
-- 用户书面批准本 spec 前不得编写产品代码。
-- 批准后使用 `superpowers:writing-plans` 在 `../plans/` 生成一份分阶段实施计划。
-- 通知修复任务必须先完成第 8.4 节诊断门禁，再进入任何修复。
+- 原生提醒调度修订获得用户书面复核前不得继续编写该部分产品代码。
+- 复核后使用 `superpowers:writing-plans` 更新 `../plans/` 中的现有分阶段实施计划，不另建平行计划。
+- 第 8.4 节诊断门禁已完成；后续实现必须严格采用第 8.5–8.8 节批准边界。
 - 实施完成后必须在 `../reviews/` 记录自动化、构建、真实 `.app` 验收和剩余风险。
 - 收口时同步当前 change README、`docs/README.md` 的需求参考链路以及根 `AGENTS.md` 的当前增量 PRD 和 spec 路由。
