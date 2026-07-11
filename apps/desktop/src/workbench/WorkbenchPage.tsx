@@ -5,28 +5,21 @@ import {
   useState,
   type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type Ref,
 } from "react";
 import GridLayout from "react-grid-layout";
-import {
-  Check,
-  Compass,
-  Grip,
-  LayoutGrid,
-  MoreHorizontal,
-  PanelRightOpen,
-  Settings,
-} from "lucide-react";
+import { Lock, PanelRightOpen, Trash2, Unlock } from "lucide-react";
 import { getBuiltInPluginManifest, type LayoutItem, type PluginId, type PluginInstance } from "@pwc/plugin-contract";
 import { createEmptyAppState, type AppState } from "@pwc/storage";
 import {
   addOrRestorePlugin,
   getPluginDrawerStatus,
   removePluginFromWorkbench,
-  resetLayout,
+  setPluginLayoutLocked,
   updateLayout,
 } from "@pwc/workbench-core";
-import type { NotificationPermissionStatus, PlatformBridge } from "../app/platform";
+import type { PlatformBridge } from "../app/platform";
 import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
 import {
   calculateNextTriggerAt,
@@ -36,7 +29,6 @@ import {
 import { JsonToolsPlugin } from "../plugins/json/JsonToolsPlugin";
 import { QrCodePlugin } from "../plugins/qr/QrCodePlugin";
 import { PluginDrawer } from "./PluginDrawer";
-import { SettingsDialog } from "./SettingsDialog";
 
 type WorkbenchPageProps = {
   platform: PlatformBridge;
@@ -52,21 +44,14 @@ type GridLayoutItem = {
   minH?: number;
   maxW?: number;
   maxH?: number;
+  static?: boolean;
 };
 
 type ResizeHandleAxis = "s" | "w" | "e" | "n" | "sw" | "nw" | "se" | "ne";
 
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
 const CHECK_INTERVAL_MS = 30_000;
-const dragCancelSelector =
-  ".plugin-card__menu-wrap, .plugin-card__body, input, textarea, select, option, [role='menu'], [role='menuitem']";
 const toolbarStyle = { position: "sticky", top: "24px", zIndex: 8 } as const;
-const quickEntryToggleStyle = { left: "112px", bottom: "0" } as const;
-const quickEntryActionStyles = {
-  settings: { left: "112px", bottom: "56px" },
-  edit: { left: "64px", bottom: "0" },
-  drawer: { left: "160px", bottom: "0" },
-} as const;
 
 function createFallbackLayout(instance: PluginInstance): LayoutItem {
   const manifest = getBuiltInPluginManifest(instance.pluginId);
@@ -86,24 +71,18 @@ function createFallbackLayout(instance: PluginInstance): LayoutItem {
 }
 
 function toGridLayout(layout: LayoutItem[]): GridLayoutItem[] {
-  return layout.map((item) => ({
-    i: item.instanceId,
-    x: item.x,
-    y: item.y,
-    w: item.w,
-    h: item.h,
-    minW: item.minW,
-    minH: item.minH,
-    maxW: item.maxW,
-    maxH: item.maxH,
+  return layout.map(({ instanceId, locked, ...item }) => ({
+    i: instanceId,
+    ...item,
+    static: locked,
   }));
 }
 
 function fromGridLayout(layout: readonly GridLayoutItem[]): LayoutItem[] {
-  return layout.map(({ i, ...item }) => ({
+  return layout.map(({ i, static: locked = false, ...item }) => ({
     ...item,
     instanceId: i,
-    locked: false,
+    locked,
     minW: item.minW ?? 1,
     minH: item.minH ?? 1,
   }));
@@ -185,29 +164,27 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [editingLayout, setEditingLayout] = useState(false);
-  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
-  const [dataFilePath, setDataFilePath] = useState<string | null>(null);
-  const [notificationPermissionStatus, setNotificationPermissionStatus] =
-    useState<NotificationPermissionStatus | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
-  const [openMenuInstanceId, setOpenMenuInstanceId] = useState<string | null>(null);
+  const [lockFeedbackInstanceId, setLockFeedbackInstanceId] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const workbenchRef = useRef<HTMLElement | null>(null);
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const drawerOpenerRef = useRef<HTMLElement | null>(null);
-  const settingsOpenerRef = useRef<HTMLElement | null>(null);
   const pendingFocusRef = useRef<{ opener: HTMLElement | null; fallback: HTMLElement | null } | null>(null);
   const focusFrameRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const appStateRef = useRef<AppState | null>(null);
   const lastHealthCheckAtRef = useRef<number | null>(null);
+  const lockedGestureRef = useRef<{
+    instanceId: string;
+    startX: number;
+    startY: number;
+    triggered: boolean;
+  } | null>(null);
   const ready = appState !== null;
-  const modalOpen = drawerOpen || settingsOpen;
+  const modalOpen = drawerOpen;
 
   useEffect(() => {
     let disposed = false;
@@ -453,22 +430,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   }, [toastMessage]);
 
   useEffect(() => {
-    if (!settingsOpen) {
-      return;
-    }
-
-    void (async () => {
-      const [path, permission] = await Promise.all([
-        platform.getDataFilePath(),
-        platform.getNotificationPermissionStatus(),
-      ]);
-
-      setDataFilePath(path);
-      setNotificationPermissionStatus(permission);
-    })();
-  }, [platform, settingsOpen]);
-
-  useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (isTypingTarget(event.target)) {
         return;
@@ -481,22 +442,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
           return;
         }
 
-        if (settingsOpen) {
-          event.preventDefault();
-          closeSettings();
-          return;
-        }
-
-        if (openMenuInstanceId) {
-          event.preventDefault();
-          setOpenMenuInstanceId(null);
-          return;
-        }
-
-        if (quickActionsOpen) {
-          event.preventDefault();
-          setQuickActionsOpen(false);
-        }
       }
 
       if (modalOpen) {
@@ -510,33 +455,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
         event.preventDefault();
         openDrawer(drawerTriggerRef.current);
-      }
-
-      if (event.metaKey && event.shiftKey && event.code === "Space") {
-        if (!ready) {
-          return;
-        }
-
-        event.preventDefault();
-        setQuickActionsOpen((current) => !current);
-      }
-
-      if (event.metaKey && !event.shiftKey && event.key.toLowerCase() === "e") {
-        if (!ready) {
-          return;
-        }
-
-        event.preventDefault();
-        setEditingLayout((current) => !current);
-      }
-
-      if (event.metaKey && event.key === ",") {
-        if (!ready) {
-          return;
-        }
-
-        event.preventDefault();
-        openSettings(settingsTriggerRef.current);
       }
 
       if (event.metaKey && (event.key === "1" || event.code === "Digit1")) {
@@ -554,7 +472,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [modalOpen, openMenuInstanceId, quickActionsOpen, ready]);
+  }, [drawerOpen, modalOpen, ready]);
 
   const statuses = useMemo(() => {
     if (!appState) {
@@ -638,48 +556,14 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
     queueFocusTrigger(drawerOpenerRef.current, drawerTriggerRef.current);
   }
 
-  function closeSettings() {
-    setSettingsOpen(false);
-    queueFocusTrigger(settingsOpenerRef.current, settingsTriggerRef.current);
-  }
-
-  function openDrawer(opener?: HTMLElement | null, keepQuickEntryOpen = false) {
+  function openDrawer(opener?: HTMLElement | null) {
     if (!ready) {
       return;
     }
 
     clearPendingFocus();
-    setOpenMenuInstanceId(null);
     drawerOpenerRef.current = opener ?? drawerTriggerRef.current;
-    setSettingsOpen(false);
     setDrawerOpen(true);
-    if (!keepQuickEntryOpen) {
-      setQuickActionsOpen(false);
-    }
-  }
-
-  function openSettings(opener?: HTMLElement | null, keepQuickEntryOpen = false) {
-    if (!ready) {
-      return;
-    }
-
-    clearPendingFocus();
-    setOpenMenuInstanceId(null);
-    settingsOpenerRef.current = opener ?? settingsTriggerRef.current;
-    setDrawerOpen(false);
-    setSettingsOpen(true);
-    if (!keepQuickEntryOpen) {
-      setQuickActionsOpen(false);
-    }
-  }
-
-  function toggleEditing() {
-    if (!ready) {
-      return;
-    }
-
-    setEditingLayout((current) => !current);
-    setQuickActionsOpen(false);
   }
 
   function handleAddPlugin(pluginId: PluginId) {
@@ -694,23 +578,66 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   }
 
   function handleRemovePlugin(instanceId: string) {
-    setOpenMenuInstanceId(null);
+    lockedGestureRef.current = null;
+    setLockFeedbackInstanceId(null);
     withState((state) => removePluginFromWorkbench(state, instanceId, new Date().toISOString()));
   }
 
-  function handleResetLayout() {
-    withState((state) => resetLayout(state, new Date().toISOString()), "已保存布局");
+  function handleTogglePluginLock(instanceId: string, locked: boolean) {
+    setLockFeedbackInstanceId(null);
+    withState((state) =>
+      setPluginLayoutLocked(state, instanceId, locked, new Date().toISOString()),
+    );
   }
 
   function handleCommitLayout(nextGridLayout: readonly GridLayoutItem[]) {
-    if (!editingLayout) {
-      return;
-    }
-
     withState(
       (state) => updateLayout(state, fromGridLayout(nextGridLayout), new Date().toISOString()),
       "已保存布局",
     );
+  }
+
+  function handleLockedPointerDown(
+    event: ReactPointerEvent<HTMLElement>,
+    instanceId: string,
+    locked: boolean,
+  ) {
+    if (!locked || event.button !== 0) {
+      return;
+    }
+
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    lockedGestureRef.current = {
+      instanceId,
+      startX: event.clientX,
+      startY: event.clientY,
+      triggered: false,
+    };
+  }
+
+  function handleLockedPointerMove(event: ReactPointerEvent<HTMLElement>) {
+    const gesture = lockedGestureRef.current;
+    if (!gesture || gesture.triggered) {
+      return;
+    }
+
+    const distance = Math.hypot(
+      event.clientX - gesture.startX,
+      event.clientY - gesture.startY,
+    );
+    if (distance < 4) {
+      return;
+    }
+
+    gesture.triggered = true;
+    setLockFeedbackInstanceId(gesture.instanceId);
+  }
+
+  function handleLockedPointerEnd(event: ReactPointerEvent<HTMLElement>) {
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    lockedGestureRef.current = null;
   }
 
   function handleHealthReminderRulesChange(instanceId: string, rules: AppState["healthReminderRules"]) {
@@ -828,35 +755,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
               <PanelRightOpen aria-hidden="true" size={16} />
               <span>插件库</span>
             </button>
-            <button
-              aria-label={editingLayout ? "退出布局编辑" : "进入布局编辑"}
-              aria-pressed={editingLayout}
-              className={editingLayout ? "primary-button" : "secondary-button"}
-              disabled={!ready}
-              onClick={toggleEditing}
-              title={editingLayout ? "完成" : "编辑布局"}
-              type="button"
-            >
-              {editingLayout ? <Check aria-hidden="true" size={16} /> : <LayoutGrid aria-hidden="true" size={16} />}
-              <span>{editingLayout ? "完成" : "编辑布局"}</span>
-            </button>
-            {editingLayout ? (
-              <button className="secondary-button" onClick={handleResetLayout} type="button">
-                重置布局
-              </button>
-            ) : null}
-            <button
-              aria-label="打开设置"
-              className="secondary-button"
-              disabled={!ready}
-              onClick={(event) => openSettings(event.currentTarget)}
-              ref={settingsTriggerRef}
-              title="设置"
-              type="button"
-            >
-              <Settings aria-hidden="true" size={16} />
-              <span>设置</span>
-            </button>
           </div>
         </header>
 
@@ -897,13 +795,12 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
             </div>
           ) : (
             <GridLayoutComponent
-              className={`workbench-grid ${editingLayout ? "workbench-grid--editing" : ""}`}
+              className="workbench-grid"
               cols={12}
               containerPadding={[0, 0]}
-              draggableCancel={dragCancelSelector}
-              draggableHandle=".plugin-card__drag-handle"
-              isDraggable={editingLayout}
-              isResizable={editingLayout}
+              draggableHandle=".plugin-card__drag-zone"
+              isDraggable
+              isResizable
               layout={toGridLayout(visiblePlugins.map((item) => item.layout))}
               margin={[16, 16]}
               onDragStop={handleCommitLayout}
@@ -920,7 +817,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
               rowHeight={96}
               width={gridWidth}
             >
-              {visiblePlugins.map(({ instance }) => {
+              {visiblePlugins.map(({ instance, layout }) => {
                 const standardSummary = createPluginSummary(instance.pluginId);
                 const healthSummary =
                   instance.pluginId === "health-reminder" && appState
@@ -938,68 +835,54 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                     onKeyDown={handleCardKeyDown}
                     tabIndex={0}
                   >
-                  <div className="plugin-card__header">
-                    <div className="plugin-card__title">
-                      {editingLayout ? (
+                    <div className="plugin-card__header">
+                      <div
+                        className={`plugin-card__title plugin-card__drag-zone ${layout.locked
+                          ? "plugin-card__drag-zone--locked"
+                          : "plugin-card__drag-zone--unlocked"}`}
+                        data-testid={`${instance.instanceId}-drag-zone`}
+                        onPointerCancel={handleLockedPointerEnd}
+                        onPointerDown={(event) =>
+                          handleLockedPointerDown(event, instance.instanceId, layout.locked)}
+                        onPointerMove={handleLockedPointerMove}
+                        onPointerUp={handleLockedPointerEnd}
+                      >
+                        <div>
+                          <h2>{instance.title}</h2>
+                          <p>
+                            {instance.pluginId === "health-reminder"
+                              ? healthSummary?.title ?? "还没有启用提醒"
+                              : standardSummary.lines[0]}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="plugin-card__actions plugin-card__header-actions">
                         <button
-                          aria-label={`拖动 ${instance.title}`}
-                          className="plugin-card__drag-handle"
-                          title={`拖动 ${instance.title}`}
+                          aria-label={`${layout.locked ? "解锁" : "锁定"} ${instance.title}`}
+                          className={`icon-button ${lockFeedbackInstanceId === instance.instanceId
+                            ? "icon-button--lock-feedback"
+                            : ""}`}
+                          onAnimationEnd={() => setLockFeedbackInstanceId(null)}
+                          onClick={() =>
+                            handleTogglePluginLock(instance.instanceId, !layout.locked)}
+                          title={layout.locked ? "解锁插件" : "锁定插件"}
                           type="button"
                         >
-                          <Grip aria-hidden="true" size={14} />
+                          {layout.locked
+                            ? <Lock aria-hidden="true" size={16} />
+                            : <Unlock aria-hidden="true" size={16} />}
                         </button>
-                      ) : null}
-                      <div>
-                        <h2>{instance.title}</h2>
-                        <p>
-                          {instance.pluginId === "health-reminder"
-                            ? healthSummary?.title ?? "还没有启用提醒"
-                            : standardSummary.lines[0]}
-                        </p>
+                        <button
+                          aria-label={`从工作台移除 ${instance.title}`}
+                          className="icon-button"
+                          onClick={() => handleRemovePlugin(instance.instanceId)}
+                          title="从工作台移除"
+                          type="button"
+                        >
+                          <Trash2 aria-hidden="true" size={16} />
+                        </button>
                       </div>
                     </div>
-                    <div className="plugin-card__menu-wrap">
-                      <button
-                        aria-expanded={openMenuInstanceId === instance.instanceId}
-                        aria-label={`打开 ${instance.title} 菜单`}
-                        className="icon-button"
-                        onClick={() =>
-                          setOpenMenuInstanceId((current) =>
-                            current === instance.instanceId ? null : instance.instanceId,
-                          )
-                        }
-                        title={`${instance.title} 菜单`}
-                        type="button"
-                      >
-                        <MoreHorizontal aria-hidden="true" size={16} />
-                      </button>
-                      {openMenuInstanceId === instance.instanceId ? (
-                        <div
-                          aria-label={`${instance.title}菜单`}
-                          className="plugin-card__menu"
-                          role="menu"
-                        >
-                          <button
-                            className="plugin-card__menu-item"
-                            onClick={() => handleRemovePlugin(instance.instanceId)}
-                            role="menuitem"
-                            type="button"
-                          >
-                            从工作台移除
-                          </button>
-                          <button
-                            className="plugin-card__menu-item"
-                            disabled
-                            role="menuitem"
-                            type="button"
-                          >
-                            插件配置
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
 
                   {instance.pluginId === "health-reminder" && appState ? (
                     <div className="plugin-card__body plugin-card__body--health">
@@ -1053,55 +936,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
           )}
         </section>
 
-        <div className={`quick-entry ${quickActionsOpen ? "quick-entry--open" : ""}`}>
-          <div aria-hidden={!quickActionsOpen} className="quick-entry__actions">
-            <button
-              aria-label="打开设置"
-              className="quick-entry__action quick-entry__action--settings"
-              onClick={(event) => openSettings(event.currentTarget, true)}
-              style={quickEntryActionStyles.settings}
-              tabIndex={quickActionsOpen ? 0 : -1}
-              title="设置"
-              type="button"
-            >
-              <Settings aria-hidden="true" size={16} />
-            </button>
-            <button
-              aria-label={editingLayout ? "退出布局编辑" : "进入布局编辑"}
-              className="quick-entry__action quick-entry__action--edit"
-              onClick={toggleEditing}
-              style={quickEntryActionStyles.edit}
-              tabIndex={quickActionsOpen ? 0 : -1}
-              title={editingLayout ? "完成" : "编辑布局"}
-              type="button"
-            >
-              {editingLayout ? <Check aria-hidden="true" size={16} /> : <LayoutGrid aria-hidden="true" size={16} />}
-            </button>
-            <button
-              aria-label="打开插件库"
-              className="quick-entry__action quick-entry__action--drawer"
-              onClick={(event) => openDrawer(event.currentTarget, true)}
-              style={quickEntryActionStyles.drawer}
-              tabIndex={quickActionsOpen ? 0 : -1}
-              title="插件库"
-              type="button"
-            >
-              <PanelRightOpen aria-hidden="true" size={16} />
-            </button>
-          </div>
-          <button
-            aria-expanded={quickActionsOpen}
-            aria-label="打开快速入口"
-            className="quick-entry__toggle"
-            disabled={!ready}
-            onClick={() => setQuickActionsOpen((current) => !current)}
-            style={quickEntryToggleStyle}
-            title="快速入口"
-            type="button"
-          >
-            <Compass aria-hidden="true" size={18} />
-          </button>
-        </div>
       </div>
 
       <PluginDrawer
@@ -1110,14 +944,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         onRestore={handleRestorePlugin}
         open={drawerOpen}
         statuses={statuses}
-      />
-
-      <SettingsDialog
-        dataFilePath={dataFilePath}
-        notificationPermissionStatus={notificationPermissionStatus}
-        onClose={closeSettings}
-        onResetLayout={handleResetLayout}
-        open={settingsOpen}
       />
 
       {toastMessage ? (

@@ -24,7 +24,7 @@ describe("App", () => {
     const toolbar = screen.getByRole("banner");
 
     expect(within(toolbar).getByRole("button", { name: "打开插件库" })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: "进入布局编辑" })).toBeInTheDocument();
-    expect(within(toolbar).getByRole("button", { name: "打开设置" })).toBeInTheDocument();
+    expect(within(toolbar).queryByRole("button", { name: /布局编辑/ })).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("button", { name: "打开设置" })).not.toBeInTheDocument();
   });
 });

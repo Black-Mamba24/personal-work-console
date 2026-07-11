@@ -51,6 +51,16 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
   };
 }
 
+async function addJsonPlugin() {
+  const toolbar = await screen.findByRole("banner");
+  await waitFor(() =>
+    expect(within(toolbar).getByRole("button", { name: "打开插件库" })).toBeEnabled(),
+  );
+  await userEvent.click(within(toolbar).getByRole("button", { name: "打开插件库" }));
+  await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+  await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((nextResolve) => {
@@ -464,7 +474,7 @@ describe("WorkbenchPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("加载完成前不能使用受保护入口，完成后才可以继续操作", async () => {
+  it("加载完成前不能打开插件库，完成后才可以继续操作", async () => {
     const pendingState = deferred<ReturnType<typeof createEmptyAppState> | null>();
     const platform = bridge({
       loadAppState: vi.fn(async () => pendingState.promise),
@@ -472,43 +482,25 @@ describe("WorkbenchPage", () => {
 
     render(<WorkbenchPage platform={platform} />);
 
-    const openDrawerButton = screen.getByRole("button", { name: "打开插件库" });
-    const editLayoutButton = screen.getByRole("button", { name: "进入布局编辑" });
-    const openSettingsButton = screen.getByRole("button", { name: "打开设置" });
-    const quickEntryButton = screen.getByRole("button", { name: "打开快速入口" });
+    const openDrawerButton = within(screen.getByRole("banner")).getByRole("button", {
+      name: "打开插件库",
+    });
 
     expect(openDrawerButton).toBeDisabled();
-    expect(editLayoutButton).toBeDisabled();
-    expect(openSettingsButton).toBeDisabled();
-    expect(quickEntryButton).toBeDisabled();
-    expect(quickEntryButton).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("dialog", { name: "插件库" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "设置" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "退出布局编辑" })).not.toBeInTheDocument();
 
     await userEvent.click(openDrawerButton);
-    await userEvent.click(editLayoutButton);
-    await userEvent.click(openSettingsButton);
-    await userEvent.click(quickEntryButton);
 
     expect(screen.queryByRole("dialog", { name: "插件库" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "设置" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "退出布局编辑" })).not.toBeInTheDocument();
-    expect(quickEntryButton).toHaveAttribute("aria-expanded", "false");
 
     pendingState.resolve(createEmptyAppState("2026-07-09T00:00:00.000Z"));
 
     await waitFor(() => expect(openDrawerButton).toBeEnabled());
-    await waitFor(() => expect(editLayoutButton).toBeEnabled());
-    await waitFor(() => expect(openSettingsButton).toBeEnabled());
-    await waitFor(() => expect(quickEntryButton).toBeEnabled());
 
     await userEvent.click(openDrawerButton);
     await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(openSettingsButton);
 
     expect(screen.getByLabelText("工作台")).toHaveTextContent("JSON 工具");
-    expect(screen.getByRole("dialog", { name: "设置" })).toBeInTheDocument();
   });
 
   it("插件库默认收起，打开后可以添加 JSON 工具", async () => {
@@ -530,38 +522,97 @@ describe("WorkbenchPage", () => {
     expect(screen.getByRole("button", { name: "JSON 工具已添加" })).toBeDisabled();
   });
 
-  it("设置入口展示本地数据路径、通知权限和系统动作入口", async () => {
+  it("按卡片锁定状态配置网格且只有标题区可以拖动", async () => {
     render(<WorkbenchPage platform={bridge()} />);
+    await addJsonPlugin();
 
-    await userEvent.click(await screen.findByRole("button", { name: "打开设置" }));
-
-    const dialog = screen.getByRole("dialog", { name: "设置" });
-
-    expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(screen.getByText("/tmp/personal-work-console/app-state.json")).toBeInTheDocument();
-    expect(screen.getByText("granted")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "在 Finder 中显示" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "打开系统通知设置" })).toBeDisabled();
-    expect(screen.queryByText("后续接入系统动作")).not.toBeInTheDocument();
+    expect(gridLayoutProps.current?.isDraggable).toBe(true);
+    expect(gridLayoutProps.current?.isResizable).toBe(true);
+    expect(gridLayoutProps.current?.draggableHandle).toBe(".plugin-card__drag-zone");
+    expect(gridLayoutProps.current?.draggableCancel).toBeUndefined();
+    expect(gridLayoutProps.current?.layout).toEqual([
+      expect.objectContaining({ i: "json-tools-main", static: false }),
+    ]);
+    expect(screen.getByTestId("json-tools-main-drag-zone")).toHaveClass(
+      "plugin-card__drag-zone--unlocked",
+    );
+    expect(screen.getByLabelText("JSON 输入")).not.toHaveClass("plugin-card__drag-zone");
   });
 
-  it("设置弹窗打开后 Tab 不会逃出 dialog", async () => {
+  it("锁定卡片后禁止移动和缩放并持久化", async () => {
+    const saveAppState = vi.fn(async () => undefined);
+    render(<WorkbenchPage platform={bridge({ saveAppState })} />);
+    await addJsonPlugin();
+
+    await userEvent.click(screen.getByRole("button", { name: "锁定 JSON 工具" }));
+
+    expect(gridLayoutProps.current?.layout).toEqual([
+      expect.objectContaining({ i: "json-tools-main", static: true }),
+    ]);
+    expect(getLatestSavedState(saveAppState).layout[0].locked).toBe(true);
+    expect(screen.getByRole("button", { name: "解锁 JSON 工具" })).toHaveAttribute(
+      "title",
+      "解锁插件",
+    );
+  });
+
+  it("拖动锁定标题区超过阈值时只让锁图标闪烁", async () => {
     render(<WorkbenchPage platform={bridge()} />);
+    await addJsonPlugin();
+    await userEvent.click(screen.getByRole("button", { name: "锁定 JSON 工具" }));
 
-    await userEvent.click(await screen.findByRole("button", { name: "打开设置" }));
+    const zone = screen.getByTestId("json-tools-main-drag-zone");
+    fireEvent.pointerDown(zone, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(zone, { clientX: 13, clientY: 10, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "解锁 JSON 工具" })).not.toHaveClass(
+      "icon-button--lock-feedback",
+    );
 
-    const dialog = screen.getByRole("dialog", { name: "设置" });
-    const closeButton = screen.getByRole("button", { name: "关闭设置" });
+    fireEvent.pointerMove(zone, { clientX: 15, clientY: 10, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "解锁 JSON 工具" })).toHaveClass(
+      "icon-button--lock-feedback",
+    );
+    expect(screen.getByLabelText("JSON 工具卡片")).not.toHaveClass("plugin-card--shaking");
+  });
 
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(closeButton).toHaveFocus();
+  it("锁定反馈期间移除并恢复插件不会残留闪烁状态", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+    await addJsonPlugin();
+    await userEvent.click(screen.getByRole("button", { name: "锁定 JSON 工具" }));
 
-    await userEvent.tab({ shift: true });
-    expect(dialog.contains(document.activeElement)).toBe(true);
+    const zone = screen.getByTestId("json-tools-main-drag-zone");
+    fireEvent.pointerDown(zone, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(zone, { clientX: 15, clientY: 10, pointerId: 1 });
+    expect(screen.getByRole("button", { name: "解锁 JSON 工具" })).toHaveClass(
+      "icon-button--lock-feedback",
+    );
 
-    await userEvent.tab();
-    expect(dialog.contains(document.activeElement)).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "从工作台移除 JSON 工具" }));
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", {
+      name: "打开插件库",
+    }));
+    await userEvent.click(screen.getByRole("button", { name: "恢复 JSON 工具" }));
+
+    expect(screen.getByRole("button", { name: "解锁 JSON 工具" })).not.toHaveClass(
+      "icon-button--lock-feedback",
+    );
+  });
+
+  it("只保留插件库入口和卡片直接操作", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+    const toolbar = screen.getByRole("banner");
+    await waitFor(() =>
+      expect(within(toolbar).getByRole("button", { name: "打开插件库" })).toBeEnabled(),
+    );
+
+    expect(screen.queryByRole("button", { name: /布局编辑/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "打开设置" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "打开快速入口" })).not.toBeInTheDocument();
+
+    await addJsonPlugin();
+    expect(screen.queryByRole("button", { name: "打开 JSON 工具 菜单" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "锁定 JSON 工具" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "从工作台移除 JSON 工具" })).toBeInTheDocument();
   });
 
   it("插件抽屉打开后 Tab 不会逃出 dialog", async () => {
@@ -590,36 +641,6 @@ describe("WorkbenchPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
 
     await waitFor(() => expect(toolbarButton).toHaveFocus());
-  });
-
-  it("从悬浮快速入口打开插件库后，Escape 关闭会回到悬浮插件库按钮", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(screen.getByRole("button", { name: "打开快速入口" }));
-    const quickDrawerButton = document.querySelector<HTMLButtonElement>(".quick-entry__action--drawer");
-
-    expect(quickDrawerButton).not.toBeNull();
-    expect(quickDrawerButton).toHaveClass("quick-entry__action--drawer");
-
-    await userEvent.click(quickDrawerButton!);
-    await userEvent.keyboard("{Escape}");
-
-    await waitFor(() => expect(quickDrawerButton).toHaveFocus());
-  });
-
-  it("从悬浮快速入口打开设置后，关闭会回到悬浮设置按钮", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(screen.getByRole("button", { name: "打开快速入口" }));
-    const quickSettingsButton = document.querySelector<HTMLButtonElement>(".quick-entry__action--settings");
-
-    expect(quickSettingsButton).not.toBeNull();
-    expect(quickSettingsButton).toHaveClass("quick-entry__action--settings");
-
-    await userEvent.click(quickSettingsButton!);
-    await userEvent.click(screen.getByRole("button", { name: "关闭设置" }));
-
-    await waitFor(() => expect(quickSettingsButton).toHaveFocus());
   });
 
   it("modal 关闭后会在 inert 移除后再回焦", async () => {
@@ -671,131 +692,32 @@ describe("WorkbenchPage", () => {
     expect(screen.getByRole("dialog", { name: "插件库" })).toBeInTheDocument();
   });
 
-  it("设置打开时按 ⌘⇧L 不会打开抽屉", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "打开设置" }));
-    expect(screen.getByRole("dialog", { name: "设置" })).toBeInTheDocument();
-
-    fireEvent.keyDown(window, { key: "L", metaKey: true, shiftKey: true });
-
-    expect(screen.queryByRole("dialog", { name: "插件库" })).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "设置" })).toBeInTheDocument();
-  });
-
-  it("modal 打开时按 ⌘E 不会切换布局编辑", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "打开设置" }));
-    fireEvent.keyDown(window, { key: "e", metaKey: true });
-
-    expect(screen.queryByRole("button", { name: "退出布局编辑" })).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "设置" })).toBeInTheDocument();
-  });
-
   it("modal 打开时按 ⌘1 不会把焦点拉回工作台", async () => {
     render(<WorkbenchPage platform={bridge()} />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    const toolbarButton = within(screen.getByRole("banner")).getByRole("button", {
+      name: "打开插件库",
+    });
+    await userEvent.click(toolbarButton);
 
-    const closeButton = screen.getByRole("button", { name: "关闭设置" });
+    const closeButton = screen.getByRole("button", { name: "关闭插件库" });
     closeButton.focus();
     expect(closeButton).toHaveFocus();
 
     fireEvent.keyDown(window, { key: "1", code: "Digit1", metaKey: true });
 
     expect(closeButton).toHaveFocus();
-    expect(screen.getByRole("dialog", { name: "设置" })).toBeInTheDocument();
-  });
-
-  it("卡片菜单打开后再打开设置，Escape 会优先关闭设置", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "打开 JSON 工具 菜单" }));
-
-    expect(screen.getByRole("menu", { name: "JSON 工具菜单" })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "打开设置" }));
-
-    expect(screen.getByRole("dialog", { name: "设置" })).toBeInTheDocument();
-    expect(screen.queryByRole("menu", { name: "JSON 工具菜单" })).not.toBeInTheDocument();
-
-    await userEvent.keyboard("{Escape}");
-
-    expect(screen.queryByRole("dialog", { name: "设置" })).not.toBeInTheDocument();
-  });
-
-  it("卡片菜单打开后再打开插件库，Escape 会优先关闭插件库", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "打开 JSON 工具 菜单" }));
-
-    expect(screen.getByRole("menu", { name: "JSON 工具菜单" })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "打开插件库" }));
-
     expect(screen.getByRole("dialog", { name: "插件库" })).toBeInTheDocument();
-    expect(screen.queryByRole("menu", { name: "JSON 工具菜单" })).not.toBeInTheDocument();
-
-    await userEvent.keyboard("{Escape}");
-
-    expect(screen.queryByRole("dialog", { name: "插件库" })).not.toBeInTheDocument();
   });
 
-  it("悬浮快速入口动作按钮带有罗盘方位 class", async () => {
+  it("工具栏保持 sticky", () => {
     render(<WorkbenchPage platform={bridge()} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "打开快速入口" }));
-
-    expect(document.querySelector(".quick-entry__action--settings")).not.toBeNull();
-    expect(document.querySelector(".quick-entry__action--edit")).not.toBeNull();
-    expect(document.querySelector(".quick-entry__action--drawer")).not.toBeNull();
-  });
-
-  it("快速入口采用设置上方、编辑左侧、插件库右侧的罗盘布局，工具栏为 sticky", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(screen.getByRole("button", { name: "打开快速入口" }));
     const toolbar = screen.getByRole("banner");
-    const toggle = screen.getByRole("button", { name: "打开快速入口" });
-    const settings = document.querySelector<HTMLElement>(".quick-entry__action--settings");
-    const edit = document.querySelector<HTMLElement>(".quick-entry__action--edit");
-    const drawer = document.querySelector<HTMLElement>(".quick-entry__action--drawer");
 
     expect(toolbar.style.position).toBe("sticky");
     expect(toolbar.style.top).toBe("24px");
     expect(toolbar.style.zIndex).toBe("8");
-    expect(toggle.style.left).toBe("112px");
-    expect(toggle.style.bottom).toBe("0px");
-    expect(settings?.style.left).toBe("112px");
-    expect(settings?.style.bottom).toBe("56px");
-    expect(edit?.style.left).toBe("64px");
-    expect(edit?.style.bottom).toBe("0px");
-    expect(drawer?.style.left).toBe("160px");
-    expect(drawer?.style.bottom).toBe("0px");
-  });
-
-  it("先从悬浮入口打开后，再用 ⌘⇧L 打开抽屉，关闭后回到顶部插件库按钮", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(screen.getByRole("button", { name: "打开快速入口" }));
-    const quickDrawerButton = document.querySelector<HTMLButtonElement>(".quick-entry__action--drawer");
-    await userEvent.click(quickDrawerButton!);
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-
-    const toolbarButton = within(screen.getByRole("banner")).getByRole("button", { name: "打开插件库" });
-    fireEvent.keyDown(window, { key: "L", metaKey: true, shiftKey: true });
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-
-    await waitFor(() => expect(toolbarButton).toHaveFocus());
   });
 
   it("空工作台 CTA 打开抽屉后，首个插件添加导致 CTA 卸载时会回退到顶部插件库按钮", async () => {
@@ -809,26 +731,22 @@ describe("WorkbenchPage", () => {
     await waitFor(() => expect(toolbarButton).toHaveFocus());
   });
 
-  it("普通模式通过卡片菜单移除插件，并支持从抽屉恢复且持久化", async () => {
+  it("直接移除插件且不确认，并支持从抽屉恢复和持久化", async () => {
     const saveAppState = vi.fn(async () => undefined);
     const platform = bridge({ saveAppState });
 
     render(<WorkbenchPage platform={platform} />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+    await addJsonPlugin();
 
     expect(saveAppState).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "移除 JSON 工具" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "插件配置" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "打开 JSON 工具 菜单" }));
-    const menu = screen.getByRole("menu", { name: "JSON 工具菜单" });
-
-    expect(within(menu).getByRole("menuitem", { name: "插件配置" })).toBeInTheDocument();
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "从工作台移除" }));
+    await userEvent.click(screen.getByRole("button", { name: "从工作台移除 JSON 工具" }));
 
     expect(saveAppState).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("确认删除")).not.toBeInTheDocument();
+    expect(screen.queryByText("已移除插件")).not.toBeInTheDocument();
 
     await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "打开插件库" }));
     expect(screen.getByRole("button", { name: "恢复 JSON 工具" })).toBeInTheDocument();
@@ -852,11 +770,8 @@ describe("WorkbenchPage", () => {
 
     render(<WorkbenchPage platform={platform} />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "打开 JSON 工具 菜单" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "从工作台移除" }));
+    await addJsonPlugin();
+    await userEvent.click(screen.getByRole("button", { name: "从工作台移除 JSON 工具" }));
 
     expect(saveAppState).toHaveBeenCalledTimes(1);
     expect(saveOrder).toEqual(["json-tools"]);
@@ -882,24 +797,6 @@ describe("WorkbenchPage", () => {
     await userEvent.keyboard("{Enter}");
 
     expect(screen.getByRole("button", { name: "格式化" })).toHaveFocus();
-  });
-
-  it("卡片内部菜单按钮按 Enter 时保留自身行为，不会被卡片容器截走", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-
-    const menuButton = screen.getByRole("button", { name: "打开 JSON 工具 菜单" });
-
-    menuButton.focus();
-    expect(menuButton).toHaveFocus();
-
-    await userEvent.keyboard("{Enter}");
-
-    expect(screen.getByRole("menu", { name: "JSON 工具菜单" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "格式化" })).not.toHaveFocus();
   });
 
   it("JSON 插件在输出为空时禁用复制，生成输出后通过平台写入剪贴板", async () => {
@@ -1031,13 +928,13 @@ describe("WorkbenchPage", () => {
   it("⌘1 会把焦点送回工作台中的第一个卡片", async () => {
     render(<WorkbenchPage platform={bridge()} />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+    await addJsonPlugin();
 
-    const settingsButton = within(screen.getByRole("banner")).getByRole("button", { name: "打开设置" });
-    settingsButton.focus();
-    expect(settingsButton).toHaveFocus();
+    const drawerButton = within(screen.getByRole("banner")).getByRole("button", {
+      name: "打开插件库",
+    });
+    drawerButton.focus();
+    expect(drawerButton).toHaveFocus();
 
     fireEvent.keyDown(window, { key: "1", code: "Digit1", metaKey: true });
 
@@ -1046,51 +943,10 @@ describe("WorkbenchPage", () => {
     expect(document.activeElement === workbench || document.activeElement === card).toBe(true);
   });
 
-  it("可以切换布局编辑模式并触发重置布局保存", async () => {
-    const saveAppState = vi.fn(async () => undefined);
-    const platform = bridge({ saveAppState });
-
-    render(<WorkbenchPage platform={platform} />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "进入布局编辑" }));
-
-    expect(screen.getByRole("button", { name: "退出布局编辑" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "重置布局" })).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "重置布局" }));
-
-    expect(saveAppState).toHaveBeenCalledTimes(1);
-  });
-
-  it("编辑模式给网格传入拖拽句柄和交互区域取消选择器", async () => {
+  it("网格使用带 ref 的标准 resize handle", async () => {
     render(<WorkbenchPage platform={bridge()} />);
 
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-
-    expect(gridLayoutProps.current?.isDraggable).toBe(false);
-    expect(gridLayoutProps.current?.isResizable).toBe(false);
-
-    await userEvent.click(screen.getByRole("button", { name: "进入布局编辑" }));
-
-    expect(screen.getByTestId("grid-layout")).toBeInTheDocument();
-    expect(gridLayoutProps.current?.isDraggable).toBe(true);
-    expect(gridLayoutProps.current?.isResizable).toBe(true);
-    expect(gridLayoutProps.current?.draggableHandle).toBe(".plugin-card__drag-handle");
-    expect(gridLayoutProps.current?.draggableCancel).toBe(
-      ".plugin-card__menu-wrap, .plugin-card__body, input, textarea, select, option, [role='menu'], [role='menuitem']",
-    );
-    expect(screen.getByRole("button", { name: "拖动 JSON 工具" })).toHaveAttribute("title", "拖动 JSON 工具");
-  });
-
-  it("编辑模式给网格传入带 ref 的标准 resize handle", async () => {
-    render(<WorkbenchPage platform={bridge()} />);
-
-    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-    await userEvent.click(screen.getByRole("button", { name: "进入布局编辑" }));
+    await addJsonPlugin();
 
     expect(typeof gridLayoutProps.current?.resizeHandle).toBe("function");
 
