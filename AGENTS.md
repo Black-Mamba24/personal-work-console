@@ -6,10 +6,10 @@
 
 代码开发必须遵循第一性原理和卡帕西式工程纪律：
 
-- 从真实用户问题和 PRD 出发。不要添加目标之外的功能、抽象或配置项。
+- 从真实用户问题和已批准 spec 出发。PRD 用于参考产品意图与范围，不作为代码实施指令。
 - 当需求存在歧义、隐含取舍或多种合理解释时，先说明假设，再开始实现。
 - 优先选择最小且结构正确的改动。代码少不等于正确，改动还必须保护产品方向和后续实现路径。
-- 保持手术刀式修改。每一行变更都应能追溯到用户请求、PRD、插件文档，或本次改动直接引起的必要清理。
+- 保持手术刀式修改。每一行变更都应能追溯到用户请求、已批准 spec，或本次改动直接引起的必要清理。
 - 避免投机式架构。只有当抽象能立刻消除真实复杂度，或能保护已经明确需要的边界时，才允许引入抽象。
 - 编码前必须定义可验证的成功标准。功能或修复只有通过这些标准后才算完成。
 
@@ -17,13 +17,17 @@
 
 - 禁止凭感觉写代码（vibe coding）。不能直接根据模糊想法、聊天讨论或视觉原型开始实现。
 - 开始新迭代前，必须先分配下一个四位 Change ID，并创建 `docs/changes/<change-id>/`。
-- 从上一 change 复制完整 `prd/` 作为独立快照；只允许在新 change 中修改该快照。
-- 历史 change 的 PRD 不得回写；产品需求变更或勘误必须通过新 change 记录。
-- change 收口时，必须同步当前 change 的 `README.md`、`docs/README.md` 中的迭代索引与当前 PRD 指针，以及本文件“文件路由”中的当前产品 PRD 和插件文档路径；任一项未同步，不得将 change 标记为完成或声称交付完成。
+- 从 Change 0004 起，不再复制上一 change 的完整 `prd/`；每个 change 只编写相对父迭代的增量 PRD。
+- PRD 是产品参考文档，不直接指导 Codex 编写代码；但对本 change 发生变化的产品逻辑必须完整、自洽，写清用户问题、为什么改、改什么、业务流程、状态分支、边界条件、非目标和产品验收标准。
+- “增量 PRD”只表示不重复未变化的历史需求，不得以“见历史 PRD”或“由 spec 决定”为由省略本次变化所需的完整产品逻辑。
+- 历史 change 的 PRD 不得回写；产品需求变更或勘误必须通过新 change 的增量 PRD 记录。
+- change 收口时，必须同步当前 change 的 `README.md`、`docs/README.md` 中的迭代索引与需求参考链路，以及本文件“文件路由”中的当前增量 PRD 和已批准 spec 路径；任一项未同步，不得将 change 标记为完成或声称交付完成。
 - 开发代码前，必须使用 Superpowers 工作流产出或更新 spec 文件。
 - spec 默认保存到 `docs/changes/<change-id>/superpowers/specs/`，除非用户明确指定当前 change 内更具体的项目路径。
 - spec、plan 和 review 必须分别归档到当前 change 的 `superpowers/specs/`、`superpowers/plans/` 和 `superpowers/reviews/`，不得复制历史 SDD 产物冒充本次产物。
-- spec 必须定义用户问题、范围、非目标、行为、数据/持久化影响、验收标准和验证计划。
+- spec 是 Codex 实施当前 change 的唯一指导文档，必须忠实承接已确认的增量 PRD，并独立定义可实施的系统行为、技术边界、数据/持久化影响、迁移、错误处理、验收标准和验证计划，不能要求实施者自行从多份 PRD 推断行为。
+- spec 不得替代 PRD 发明产品逻辑；如果业务流程、状态分支或边界条件尚未在 PRD 中明确，先完成产品澄清，再编写或批准 spec。
+- 如果 PRD 与 spec 存在冲突，必须先澄清并修正文档，不得自行选择其一继续编码。
 - 只有当相关 spec 已存在，并完成歧义、矛盾、范围蔓延审查后，才能开始代码开发。
 - spec 被接受后，使用 Superpowers 的规划/执行工作流推进实现。多步骤代码工作优先使用 `superpowers:writing-plans`，再按任务逐步执行。
 - 如果一个看似紧急的小改动试图绕过该流程，先停下来：要么补一个最小 spec，要么明确说明这是 docs-only / non-code 变更。
@@ -84,10 +88,10 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 
 ## 文件路由
 
-修改产品行为前，先阅读相关路由。
+理解产品背景时先阅读需求参考；修改产品行为前必须阅读当前 change 已批准的 spec。
 
-- `docs/README.md`：change-first 迭代索引、当前事实源指针和创建下一 change 的流程。
-- `docs/changes/0003-document-iteration-structure/prd/mvp-prd.md`：当前有效的产品 PRD 快照。
+- `docs/README.md`：change-first 迭代索引、当前需求参考链路和创建下一 change 的流程。
+- `docs/changes/0003-document-iteration-structure/prd/mvp-prd.md`：最后一份全量产品需求基线，仅作产品背景参考。
 - `docs/changes/0003-document-iteration-structure/prd/plugins/health-reminder.md`：当前健康提醒插件需求。
 - `docs/changes/0003-document-iteration-structure/prd/plugins/json-tools.md`：当前 JSON 工具插件需求。
 - `docs/changes/0003-document-iteration-structure/prd/plugins/qr-code-generator.md`：当前二维码生成器插件需求。
@@ -100,6 +104,8 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 - `docs/changes/0003-document-iteration-structure/prd/document-iteration-prd.md`：文档迭代治理 PRD。
 - `docs/changes/0003-document-iteration-structure/superpowers/specs/document-iteration-structure.md`：文档迭代目录技术规格。
 - `docs/changes/0003-document-iteration-structure/superpowers/plans/document-iteration-migration.md`：文档迭代目录迁移实施计划。
+- `docs/changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md`：Change 0004 已确认的增量产品需求，仅作产品参考，不能替代已批准 spec。
+- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md`：Change 0004 单一实施 spec；当前待用户书面批准，批准前不得编码或生成实施计划。
 - `apps/`：未来的产品应用，桌面客户端应放在这里。
 - `packages/`：共享核心包，如插件协议、运行时、存储层、通知桥接和共享 UI 原语。
 - `prototypes/`：Demo 和视觉原型。正式代码不得从该目录导入。
@@ -107,9 +113,9 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 ## 实现指导
 
 - 保持原型代码和核心产品代码隔离。
-- 优先选择满足 PRD 的最小结构化实现。
+- 优先选择满足已批准 spec 的最小结构化实现。
 - 插件代码必须通过清晰的插件边界隔离。
 - 插件配置要和插件代码分开持久化。
 - 桌面通知应作为平台能力暴露给插件，不要写成某个插件内部的一次性实现。
-- 修改行为、数据字段或验收标准时，同步更新当前 change 的 PRD 或插件文档。
+- 修改行为、数据字段或验收标准时，同步更新当前 change 的 spec；如果产品意图或范围也发生变化，再同步更新增量 PRD。
 - MVP 只使用本地持久化，不添加远程服务。
