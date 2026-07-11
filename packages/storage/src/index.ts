@@ -39,6 +39,18 @@ export type AppState = {
   diagnostics: DiagnosticCounters;
 };
 
+type StoredLayoutItem = Omit<LayoutItem, "locked"> & { locked?: boolean };
+
+type StoredPluginInstance = Omit<PluginInstance, "lastLayout"> & {
+  lastLayout: StoredLayoutItem | null;
+};
+
+type StoredAppState = Omit<AppState, "pluginInstances" | "layout" | "diagnostics"> & {
+  pluginInstances: StoredPluginInstance[];
+  layout: StoredLayoutItem[];
+  diagnostics?: unknown;
+};
+
 export function createEmptyAppState(nowIso: string): AppState {
   return {
     workspace: {
@@ -78,7 +90,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isLayoutItem(value: unknown): value is LayoutItem {
+function isStoredLayoutItem(value: unknown): value is StoredLayoutItem {
   return (
     isRecord(value) &&
     typeof value.instanceId === "string" &&
@@ -89,11 +101,16 @@ function isLayoutItem(value: unknown): value is LayoutItem {
     typeof value.minW === "number" &&
     typeof value.minH === "number" &&
     (value.maxW === undefined || typeof value.maxW === "number") &&
-    (value.maxH === undefined || typeof value.maxH === "number")
+    (value.maxH === undefined || typeof value.maxH === "number") &&
+    (value.locked === undefined || typeof value.locked === "boolean")
   );
 }
 
-function isPluginInstance(value: unknown): value is PluginInstance {
+function normalizeLayoutItem(value: StoredLayoutItem): LayoutItem {
+  return { ...value, locked: value.locked ?? true };
+}
+
+function isPluginInstance(value: unknown): value is StoredPluginInstance {
   return (
     isRecord(value) &&
     typeof value.instanceId === "string" &&
@@ -104,7 +121,7 @@ function isPluginInstance(value: unknown): value is PluginInstance {
     typeof value.enabled === "boolean" &&
     typeof value.visibleOnWorkbench === "boolean" &&
     isRecord(value.config) &&
-    (value.lastLayout === null || isLayoutItem(value.lastLayout)) &&
+    (value.lastLayout === null || isStoredLayoutItem(value.lastLayout)) &&
     typeof value.createdAt === "string" &&
     typeof value.updatedAt === "string"
   );
@@ -128,9 +145,7 @@ function isHealthReminderRule(value: unknown): value is HealthReminderRule {
   );
 }
 
-function hasCoreAppStateShape(value: unknown): value is Omit<AppState, "diagnostics"> & {
-  diagnostics?: unknown;
-} {
+function hasCoreAppStateShape(value: unknown): value is StoredAppState {
   return (
     isRecord(value) &&
     isRecord(value.workspace) &&
@@ -141,7 +156,7 @@ function hasCoreAppStateShape(value: unknown): value is Omit<AppState, "diagnost
     Array.isArray(value.pluginInstances) &&
     value.pluginInstances.every(isPluginInstance) &&
     Array.isArray(value.layout) &&
-    value.layout.every(isLayoutItem) &&
+    value.layout.every(isStoredLayoutItem) &&
     Array.isArray(value.healthReminderRules) &&
     value.healthReminderRules.every(isHealthReminderRule)
   );
@@ -175,8 +190,12 @@ export function decodeAppState(raw: string): AppState {
 
   return {
     workspace: value.workspace,
-    pluginInstances: value.pluginInstances,
-    layout: value.layout,
+    pluginInstances: value.pluginInstances.map((instance) => ({
+      ...instance,
+      lastLayout:
+        instance.lastLayout === null ? null : normalizeLayoutItem(instance.lastLayout),
+    })),
+    layout: value.layout.map(normalizeLayoutItem),
     healthReminderRules: value.healthReminderRules,
     diagnostics: decodeDiagnostics(value.diagnostics),
   };

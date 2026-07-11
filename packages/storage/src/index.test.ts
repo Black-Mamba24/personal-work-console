@@ -45,6 +45,7 @@ describe("decodeAppState", () => {
         config: {},
         lastLayout: {
           instanceId: "health-reminder-main",
+          locked: false,
           x: 0,
           y: 0,
           w: 4,
@@ -96,6 +97,75 @@ describe("decodeAppState", () => {
         "本地状态文件结构无效",
       );
     }
+  });
+
+  it("缺少 locked 的旧布局和 lastLayout 会迁移为锁定", () => {
+    const raw = JSON.stringify({
+      workspace: {
+        id: "main",
+        name: "个人工作台",
+        createdAt: "2026-07-09T00:00:00.000Z",
+        updatedAt: "2026-07-09T00:00:00.000Z",
+      },
+      pluginInstances: [{
+        instanceId: "json-tools-main",
+        pluginId: "json-tools",
+        title: "JSON 工具",
+        enabled: true,
+        visibleOnWorkbench: true,
+        config: {},
+        lastLayout: {
+          instanceId: "json-tools-main",
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 3,
+          minW: 3,
+          minH: 2,
+          maxW: 8,
+          maxH: 8,
+        },
+        createdAt: "2026-07-09T00:00:00.000Z",
+        updatedAt: "2026-07-09T00:00:00.000Z",
+      }],
+      layout: [{
+        instanceId: "json-tools-main",
+        x: 0,
+        y: 0,
+        w: 4,
+        h: 3,
+        minW: 3,
+        minH: 2,
+        maxW: 8,
+        maxH: 8,
+      }],
+      healthReminderRules: [],
+      diagnostics: {},
+    });
+
+    const state = decodeAppState(raw);
+
+    expect(state.layout[0].locked).toBe(true);
+    expect(state.pluginInstances[0].lastLayout?.locked).toBe(true);
+  });
+
+  it("拒绝非布尔 locked", () => {
+    const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
+    const raw = JSON.stringify({
+      ...state,
+      layout: [{
+        instanceId: "json-tools-main",
+        x: 0,
+        y: 0,
+        w: 4,
+        h: 3,
+        minW: 3,
+        minH: 2,
+        locked: "yes",
+      }],
+    });
+
+    expect(() => decodeAppState(raw)).toThrow("本地状态文件结构无效");
   });
 
   it("为旧状态补齐缺失的诊断计数", () => {

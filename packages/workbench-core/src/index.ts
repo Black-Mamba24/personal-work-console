@@ -18,6 +18,7 @@ function createLayoutItem(
 
   return {
     instanceId,
+    locked: false,
     x,
     y,
     w: manifest.layout.defaultW,

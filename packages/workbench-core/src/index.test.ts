@@ -223,6 +223,7 @@ describe("workbench core", () => {
       { ...hiddenState.layout[0], x: 5, y: 6 },
       {
         instanceId: "unknown-main",
+        locked: false,
         x: 9,
         y: 9,
         w: 4,
@@ -234,6 +235,7 @@ describe("workbench core", () => {
       },
       {
         instanceId: "qr-code-generator-main",
+        locked: false,
         x: 7,
         y: 7,
         w: 4,

@@ -73,6 +73,7 @@ function createFallbackLayout(instance: PluginInstance): LayoutItem {
 
   return {
     instanceId: instance.instanceId,
+    locked: true,
     x: 0,
     y: 0,
     w: manifest.layout.defaultW,
@@ -102,6 +103,7 @@ function fromGridLayout(layout: readonly GridLayoutItem[]): LayoutItem[] {
   return layout.map(({ i, ...item }) => ({
     ...item,
     instanceId: i,
+    locked: false,
     minW: item.minW ?? 1,
     minH: item.minH ?? 1,
   }));

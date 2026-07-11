@@ -418,6 +418,7 @@ describe("WorkbenchPage", () => {
         config: {},
         lastLayout: {
           instanceId: "health-reminder-main",
+          locked: false,
           x: 0,
           y: 0,
           w: 4,
@@ -434,6 +435,7 @@ describe("WorkbenchPage", () => {
     initialState.layout = [
       {
         instanceId: "health-reminder-main",
+        locked: false,
         x: 0,
         y: 0,
         w: 4,
