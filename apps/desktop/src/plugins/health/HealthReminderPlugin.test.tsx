@@ -12,7 +12,6 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
     getDataFilePath: vi.fn(async () => "/tmp/personal-work-console/app-state.json"),
     getNotificationPermissionStatus: vi.fn(async () => "granted" as const),
     requestNotificationPermission: vi.fn(async () => "granted" as const),
-    sendDesktopNotification: vi.fn(async () => undefined),
     syncHealthReminderRules: vi.fn(async () => undefined),
     takeHealthReminderRuntimeSnapshot: vi.fn(async () => ({
       version: 0,

@@ -19,11 +19,9 @@ import {
   setPluginLayoutLocked,
   updateLayout,
 } from "@pwc/workbench-core";
-import type { PlatformBridge } from "../app/platform";
+import type { HealthReminderRuntimeSnapshot, PlatformBridge } from "../app/platform";
 import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
 import {
-  calculateNextTriggerAt,
-  isReminderDue,
   rescheduleMissedRules,
 } from "../plugins/health/reminderEngine";
 import { JsonToolsPlugin } from "../plugins/json/JsonToolsPlugin";
@@ -50,7 +48,7 @@ type GridLayoutItem = {
 type ResizeHandleAxis = "s" | "w" | "e" | "n" | "sw" | "nw" | "se" | "ne";
 
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
-const CHECK_INTERVAL_MS = 30_000;
+const HEALTH_RUNTIME_POLL_MS = 5_000;
 const toolbarStyle = { position: "sticky", top: "24px", zIndex: 8 } as const;
 
 function createFallbackLayout(instance: PluginInstance): LayoutItem {
@@ -177,7 +175,9 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const focusFrameRef = useRef<number | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const appStateRef = useRef<AppState | null>(null);
-  const lastHealthCheckAtRef = useRef<number | null>(null);
+  const healthScheduleVersionRef = useRef(0);
+  const healthScheduleSyncedRef = useRef(false);
+  const healthRuntimePollRunningRef = useRef(false);
   const lockedGestureRef = useRef<{
     instanceId: string;
     startX: number;
@@ -206,13 +206,13 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
               }
             : baseState;
 
-          lastHealthCheckAtRef.current = now.getTime();
           if (reconciled.changed) {
             persistState(initialState);
           } else {
             setAppState(initialState);
             appStateRef.current = initialState;
           }
+          void syncHealthReminderRules(initialState.healthReminderRules, true).catch(() => undefined);
         }
       } catch {
         if (!disposed) {
@@ -287,10 +287,9 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
   useEffect(() => {
     let disposed = false;
-    let running = false;
 
-    async function checkHealthReminders() {
-      if (disposed || running) {
+    async function pollHealthRuntime() {
+      if (disposed || healthRuntimePollRunningRef.current) {
         return;
       }
 
@@ -299,105 +298,42 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         return;
       }
 
-      const now = new Date();
-      const previousCheckAt = lastHealthCheckAtRef.current;
-      const resumedAfterGap =
-        previousCheckAt !== null && now.getTime() - previousCheckAt > CHECK_INTERVAL_MS * 2;
-      lastHealthCheckAtRef.current = now.getTime();
-
-      if (resumedAfterGap) {
-        const reconciled = rescheduleMissedRules(currentState.healthReminderRules, now);
-        if (reconciled.changed) {
-          persistState({
-            ...currentState,
-            workspace: { ...currentState.workspace, updatedAt: now.toISOString() },
-            healthReminderRules: reconciled.rules,
-          });
-        }
-        return;
-      }
-
-      const dueRules = currentState.healthReminderRules.filter((rule) => isReminderDue(rule, now));
-
-      if (dueRules.length === 0) {
-        return;
-      }
-
-      running = true;
+      healthRuntimePollRunningRef.current = true;
 
       try {
-        const nowIso = now.toISOString();
-        let healthNotificationsSent = 0;
-        let notificationPermissionFailures = 0;
-
-        for (const rule of dueRules) {
-          try {
-            await platform.sendDesktopNotification({ title: rule.title, body: rule.message });
-            healthNotificationsSent += 1;
-          } catch {
-            notificationPermissionFailures += 1;
-          }
-        }
-
-        if (disposed) {
+        if (!healthScheduleSyncedRef.current) {
+          await syncHealthReminderRules(currentState.healthReminderRules, false).catch(() => undefined);
           return;
         }
 
-        if (notificationPermissionFailures > 0) {
-          setHealthNotificationError("提醒已到期，但通知发送失败，请检查系统通知权限");
-        } else if (healthNotificationsSent > 0) {
-          setHealthNotificationError(null);
+        const snapshot = await platform.takeHealthReminderRuntimeSnapshot();
+        if (!disposed) {
+          applyHealthRuntimeSnapshot(snapshot);
         }
-
-        const latestState = appStateRef.current;
-        if (!latestState) {
-          return;
+      } catch {
+        if (!disposed) {
+          setHealthNotificationError("无法读取提醒调度状态，请保持应用运行并重试");
         }
-
-        const dueRuleIds = new Set(dueRules.map((rule) => rule.id));
-        const nextState: AppState = {
-          ...latestState,
-          workspace: {
-            ...latestState.workspace,
-            updatedAt: nowIso,
-          },
-          healthReminderRules: latestState.healthReminderRules.map((rule) => {
-            if (!dueRuleIds.has(rule.id) || !isReminderDue(rule, now)) {
-              return rule;
-            }
-
-            const nextRule = {
-              ...rule,
-              lastTriggeredAt: nowIso,
-              nextTriggerAt: calculateNextTriggerAt(rule, now),
-              updatedAt: nowIso,
-            };
-
-            return nextRule;
-          }),
-          diagnostics: {
-            ...latestState.diagnostics,
-            healthNotificationsSent:
-              latestState.diagnostics.healthNotificationsSent + healthNotificationsSent,
-            notificationPermissionFailures:
-              latestState.diagnostics.notificationPermissionFailures + notificationPermissionFailures,
-          },
-        };
-
-        appStateRef.current = nextState;
-        void persistState(nextState);
       } finally {
-        running = false;
+        healthRuntimePollRunningRef.current = false;
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void pollHealthRuntime();
       }
     }
 
     const timer = window.setInterval(() => {
-      void checkHealthReminders();
-    }, CHECK_INTERVAL_MS);
+      void pollHealthRuntime();
+    }, HEALTH_RUNTIME_POLL_MS);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [platform]);
 
@@ -511,6 +447,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         layout: layoutByInstanceId.get(item.instanceId) ?? item.lastLayout ?? createFallbackLayout(item),
       }));
   }, [appState]);
+  const hasVisibleHealthPlugin = visiblePlugins.some(({ instance }) => instance.pluginId === "health-reminder");
 
   function enqueueStateSave(nextState: AppState, feedback?: string): Promise<void> {
     const saveTask = saveQueueRef.current
@@ -542,6 +479,100 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
     const currentState = appStateRef.current;
     if (currentState) {
       void enqueueStateSave(currentState, "已保存").catch(() => undefined);
+    }
+  }
+
+  function syncHealthReminderRules(
+    rules: AppState["healthReminderRules"],
+    incrementVersion: boolean,
+  ): Promise<void> {
+    if (incrementVersion) {
+      healthScheduleVersionRef.current += 1;
+    }
+    const version = healthScheduleVersionRef.current;
+    healthScheduleSyncedRef.current = false;
+
+    return platform.syncHealthReminderRules(version, rules)
+      .then(() => {
+        if (healthScheduleVersionRef.current === version) {
+          healthScheduleSyncedRef.current = true;
+          setHealthNotificationError(null);
+        }
+      })
+      .catch((error) => {
+        if (healthScheduleVersionRef.current === version) {
+          setHealthNotificationError("提醒调度同步失败，请保持应用运行并重试");
+        }
+        throw error;
+      });
+  }
+
+  function applyHealthRuntimeSnapshot(snapshot: HealthReminderRuntimeSnapshot) {
+    const currentState = appStateRef.current;
+    if (!currentState) {
+      return;
+    }
+
+    const versionMatches = snapshot.version === healthScheduleVersionRef.current;
+    const runtimeRulesById = new Map(snapshot.rules.map((rule) => [rule.id, rule] as const));
+    let rulesChanged = false;
+
+    const nextRules = versionMatches
+      ? currentState.healthReminderRules.map((rule) => {
+          const runtimeRule = runtimeRulesById.get(rule.id);
+          if (!runtimeRule) {
+            return rule;
+          }
+
+          if (
+            rule.lastTriggeredAt === runtimeRule.lastTriggeredAt &&
+            rule.nextTriggerAt === runtimeRule.nextTriggerAt &&
+            rule.updatedAt === runtimeRule.updatedAt
+          ) {
+            return rule;
+          }
+
+          rulesChanged = true;
+          return {
+            ...rule,
+            lastTriggeredAt: runtimeRule.lastTriggeredAt,
+            nextTriggerAt: runtimeRule.nextTriggerAt,
+            updatedAt: runtimeRule.updatedAt,
+          };
+        })
+      : currentState.healthReminderRules;
+
+    const diagnosticsChanged =
+      snapshot.notificationsSentDelta !== 0 || snapshot.notificationFailuresDelta !== 0;
+    const nextState: AppState =
+      rulesChanged || diagnosticsChanged
+        ? {
+            ...currentState,
+            workspace: {
+              ...currentState.workspace,
+              updatedAt: new Date().toISOString(),
+            },
+            healthReminderRules: nextRules,
+            diagnostics: {
+              ...currentState.diagnostics,
+              healthNotificationsSent:
+                currentState.diagnostics.healthNotificationsSent + snapshot.notificationsSentDelta,
+              notificationPermissionFailures:
+                currentState.diagnostics.notificationPermissionFailures +
+                snapshot.notificationFailuresDelta,
+            },
+          }
+        : currentState;
+
+    if (nextState !== currentState) {
+      persistState(nextState);
+    }
+
+    setHealthNotificationError(snapshot.runtimeError);
+
+    if (!versionMatches) {
+      void syncHealthReminderRules(appStateRef.current?.healthReminderRules ?? nextRules, false)
+        .catch(() => undefined);
     }
   }
 
@@ -648,25 +679,29 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   }
 
   function handleHealthReminderRulesChange(instanceId: string, rules: AppState["healthReminderRules"]) {
-    withState((state) => {
-      const nowIso = new Date().toISOString();
+    if (!appState) {
+      return;
+    }
 
-      return {
-        ...state,
-        workspace: {
-          ...state.workspace,
-          updatedAt: nowIso,
-        },
-        healthReminderRules: [
-          ...state.healthReminderRules.filter((rule) => rule.pluginInstanceId !== instanceId),
-          ...rules.map((rule) => ({
-            ...rule,
-            pluginInstanceId: instanceId,
-            updatedAt: rule.updatedAt || nowIso,
-          })),
-        ],
-      };
-    }, "已保存提醒");
+    const nowIso = new Date().toISOString();
+    const nextState: AppState = {
+      ...appState,
+      workspace: {
+        ...appState.workspace,
+        updatedAt: nowIso,
+      },
+      healthReminderRules: [
+        ...appState.healthReminderRules.filter((rule) => rule.pluginInstanceId !== instanceId),
+        ...rules.map((rule) => ({
+          ...rule,
+          pluginInstanceId: instanceId,
+          updatedAt: rule.updatedAt || nowIso,
+        })),
+      ],
+    };
+
+    persistState(nextState, "已保存提醒");
+    void syncHealthReminderRules(nextState.healthReminderRules, true).catch(() => undefined);
   }
 
   function incrementDiagnosticCounter(counter: keyof AppState["diagnostics"]) {
@@ -771,6 +806,12 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
             <button className="secondary-button" onClick={retryPersistState} type="button">
               重试保存
             </button>
+          </div>
+        ) : null}
+
+        {healthNotificationError && !hasVisibleHealthPlugin ? (
+          <div className="persistence-error" role="alert">
+            <span>{healthNotificationError}</span>
           </div>
         ) : null}
 
@@ -895,7 +936,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                     <div className="plugin-card__body plugin-card__body--health">
                       <HealthReminderPlugin
                         notificationRuntimeError={healthNotificationError}
-                        onNotificationPermissionGranted={() => setHealthNotificationError(null)}
+                        onNotificationPermissionGranted={() => {
+                          setHealthNotificationError(null);
+                          void platform.clearHealthReminderRuntimeError().catch(() => undefined);
+                        }}
                         onRulesChange={(rules) =>
                           handleHealthReminderRulesChange(instance.instanceId, rules)
                         }

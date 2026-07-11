@@ -6,6 +6,6 @@
     "core:default",
     "clipboard-manager:allow-write-text",
     "notification:allow-is-permission-granted",
-    "notification:allow-notify"
+    "notification:allow-request-permission"
   ]
 }

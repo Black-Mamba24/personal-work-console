@@ -7,13 +7,11 @@ const {
   writeText,
   isPermissionGranted,
   requestPermission,
-  sendNotification,
 } = vi.hoisted(() => ({
   invoke: vi.fn(),
   writeText: vi.fn(),
   isPermissionGranted: vi.fn(),
   requestPermission: vi.fn(),
-  sendNotification: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -27,7 +25,6 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
 vi.mock("@tauri-apps/plugin-notification", () => ({
   isPermissionGranted,
   requestPermission,
-  sendNotification,
 }));
 
 function setNotificationPermission(permission: NotificationPermission) {
@@ -64,7 +61,6 @@ describe("createTauriPlatformBridge", () => {
     writeText.mockReset();
     isPermissionGranted.mockReset();
     requestPermission.mockReset();
-    sendNotification.mockReset();
     setNotificationPermission("default");
   });
 
@@ -120,32 +116,6 @@ describe("createTauriPlatformBridge", () => {
     const bridge = createTauriPlatformBridge();
 
     await expect(bridge.requestNotificationPermission()).resolves.toBe("denied");
-  });
-
-  it("发送通知前若权限不是 granted 则拒绝并且不调用底层通知 API", async () => {
-    isPermissionGranted.mockResolvedValue(false);
-    setNotificationPermission("default");
-
-    const bridge = createTauriPlatformBridge();
-
-    await expect(
-      bridge.sendDesktopNotification({ title: "站起来", body: "喝水走动" }),
-    ).rejects.toThrow("Desktop notification permission is not granted.");
-    expect(sendNotification).not.toHaveBeenCalled();
-  });
-
-  it("底层同步抛错时透传为 rejected Promise", async () => {
-    isPermissionGranted.mockResolvedValue(true);
-    setNotificationPermission("granted");
-    sendNotification.mockImplementation(() => {
-      throw new Error("sync failure");
-    });
-
-    const bridge = createTauriPlatformBridge();
-
-    await expect(
-      bridge.sendDesktopNotification({ title: "站起来", body: "喝水走动" }),
-    ).rejects.toThrow("sync failure");
   });
 
   it("同步完整健康提醒规则到原生调度器", async () => {

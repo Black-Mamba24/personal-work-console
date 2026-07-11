@@ -3,14 +3,8 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   isPermissionGranted,
   requestPermission,
-  sendNotification,
 } from "@tauri-apps/plugin-notification";
 import { decodeAppState, type AppState, type HealthReminderRule } from "@pwc/storage";
-
-export type NotificationPayload = {
-  title: string;
-  body: string;
-};
 
 export type NotificationPermissionStatus = "granted" | "denied" | "prompt";
 
@@ -43,7 +37,6 @@ export interface PlatformBridge {
   getDataFilePath(): Promise<string>;
   getNotificationPermissionStatus(): Promise<NotificationPermissionStatus>;
   requestNotificationPermission(): Promise<NotificationPermissionStatus>;
-  sendDesktopNotification(payload: NotificationPayload): Promise<void>;
   syncHealthReminderRules(version: number, rules: HealthReminderRule[]): Promise<void>;
   takeHealthReminderRuntimeSnapshot(): Promise<HealthReminderRuntimeSnapshot>;
   clearHealthReminderRuntimeError(): Promise<void>;
@@ -75,18 +68,6 @@ export function createTauriPlatformBridge(): PlatformBridge {
     async requestNotificationPermission() {
       const permission = await requestPermission();
       return resolveNotificationPermissionStatus(permission === "granted", permission);
-    },
-    async sendDesktopNotification(payload) {
-      const permissionStatus = resolveNotificationPermissionStatus(
-        await isPermissionGranted(),
-        getWindowNotificationPermission(),
-      );
-
-      if (permissionStatus !== "granted") {
-        throw new Error("Desktop notification permission is not granted.");
-      }
-
-      sendNotification({ title: payload.title, body: payload.body });
     },
     async syncHealthReminderRules(version, rules) {
       await invoke("sync_health_reminder_rules", {

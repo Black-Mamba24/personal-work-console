@@ -6,7 +6,7 @@ import { createEmptyAppState } from "@pwc/storage";
 import { addOrRestorePlugin } from "@pwc/workbench-core";
 import { createQrDataUrl, decodeQrFromImageData } from "../plugins/qr/qrTools";
 import { WorkbenchPage } from "./WorkbenchPage";
-import type { PlatformBridge } from "../app/platform";
+import type { HealthReminderRuntimeSnapshot, PlatformBridge } from "../app/platform";
 
 const gridLayoutProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
@@ -45,7 +45,6 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
     getDataFilePath: vi.fn(async () => "/tmp/personal-work-console/app-state.json"),
     getNotificationPermissionStatus: vi.fn(async () => "granted" as const),
     requestNotificationPermission: vi.fn(async () => "granted" as const),
-    sendDesktopNotification: vi.fn(async () => undefined),
     syncHealthReminderRules: vi.fn(async () => undefined),
     takeHealthReminderRuntimeSnapshot: vi.fn(async () => ({
       version: 0,
@@ -219,259 +218,212 @@ describe("WorkbenchPage", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("已保存");
   });
 
-  it("启动时只重排退出期间错过的提醒而不补发", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-10T11:00:00.000Z"));
-
-    try {
-      const initialState = stateWithIntervalReminder({
-        nextTriggerAt: "2026-07-10T10:30:00.000Z",
-      });
-      const sendDesktopNotification = vi.fn(async () => undefined);
-      const saveAppState = vi.fn(async () => undefined);
-
-      render(
-        <WorkbenchPage
-          platform={bridge({
-            loadAppState: vi.fn(async () => initialState),
-            saveAppState,
-            sendDesktopNotification,
-          })}
-        />,
-      );
-
-      await act(async () => Promise.resolve());
-      await act(async () => vi.advanceTimersByTimeAsync(30_000));
-
-      expect(sendDesktopNotification).not.toHaveBeenCalled();
-      expect(getLatestSavedState(saveAppState).healthReminderRules[0]).toMatchObject({
-        lastTriggeredAt: null,
-        nextTriggerAt: "2026-07-10T11:45:00.000Z",
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("轮询间隔异常拉长时跳过错过提醒", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
-
-    try {
-      const initialState = stateWithIntervalReminder({
-        nextTriggerAt: "2026-07-10T10:45:00.000Z",
-      });
-      const sendDesktopNotification = vi.fn(async () => undefined);
-      const saveAppState = vi.fn(async () => undefined);
-
-      render(<WorkbenchPage platform={bridge({
-        loadAppState: vi.fn(async () => initialState),
-        saveAppState,
-        sendDesktopNotification,
-      })} />);
-
-      await act(async () => Promise.resolve());
-      vi.setSystemTime(new Date("2026-07-10T12:00:00.000Z"));
-      await act(async () => vi.advanceTimersByTimeAsync(30_000));
-
-      expect(sendDesktopNotification).not.toHaveBeenCalled();
-      expect(getLatestSavedState(saveAppState).healthReminderRules[0].nextTriggerAt)
-        .toBe("2026-07-10T12:45:30.000Z");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("通知发送失败时记录权限失败次数且不增加成功次数，并保持当前规则重排语义", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
-
-    try {
-      const initialState = stateWithIntervalReminder({
-        nextTriggerAt: "2026-07-10T10:00:30.000Z",
-      });
-
-      const sendDesktopNotification = vi.fn(async () => {
-        throw new Error("not granted");
-      });
-      const saveAppState = vi.fn(async () => undefined);
-      const platform = bridge({
-        loadAppState: vi.fn(async () => initialState),
-        saveAppState,
-        sendDesktopNotification,
-      });
-
-      render(<WorkbenchPage platform={platform} />);
-      await act(async () => {
-        await Promise.resolve();
-      });
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-
-      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
-
-      const state = getLatestSavedState(saveAppState);
-      expect(state.diagnostics.healthNotificationsSent).toBe(0);
-      expect(state.diagnostics.notificationPermissionFailures).toBe(1);
-      expect(state.healthReminderRules[0]).toMatchObject({
-        lastTriggeredAt: "2026-07-10T10:00:30.000Z",
-        nextTriggerAt: "2026-07-10T10:45:30.000Z",
-      });
-      expect(
-        screen.getByText("提醒已到期，但通知发送失败，请检查系统通知权限"),
-      ).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("后续通知发送成功时清除运行时错误", async () => {
+  it("启动时先跳过错过提醒再同步完整规则", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
 
     try {
       const initialState = stateWithIntervalReminder({
         intervalMinutes: 1,
-        nextTriggerAt: "2026-07-10T10:00:30.000Z",
+        nextTriggerAt: "2026-07-10T09:59:00.000Z",
       });
-      const sendDesktopNotification = vi
-        .fn()
-        .mockRejectedValueOnce(new Error("native send failed"))
-        .mockResolvedValueOnce(undefined);
-
-      render(
-        <WorkbenchPage
-          platform={bridge({
-            loadAppState: vi.fn(async () => initialState),
-            sendDesktopNotification,
-          })}
-        />,
+      const syncHealthReminderRules = vi.fn<PlatformBridge["syncHealthReminderRules"]>(
+        async () => undefined,
       );
-      await act(async () => Promise.resolve());
-      await act(async () => vi.advanceTimersByTimeAsync(30_000));
-      expect(
-        screen.getByText("提醒已到期，但通知发送失败，请检查系统通知权限"),
-      ).toBeInTheDocument();
 
-      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      render(<WorkbenchPage platform={bridge({
+        loadAppState: vi.fn(async () => initialState),
+        syncHealthReminderRules,
+      })} />);
 
-      expect(sendDesktopNotification).toHaveBeenCalledTimes(2);
-      expect(
-        screen.queryByText("提醒已到期，但通知发送失败，请检查系统通知权限"),
-      ).not.toBeInTheDocument();
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(syncHealthReminderRules).toHaveBeenCalledTimes(1);
+      const [version, rules] = syncHealthReminderRules.mock.calls[0];
+      expect(version).toBe(1);
+      expect(rules[0].nextTriggerAt).toBe("2026-07-10T10:01:00.000Z");
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("健康提醒到期后只通知一次，并基于当前时间重算下一次触发", async () => {
+  it("匹配版本快照只合并运行时字段和一次诊断增量", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
 
     try {
-      const initialState = stateWithIntervalReminder({
-        nextTriggerAt: "2026-07-10T10:00:30.000Z",
-      });
-
-      const sendDesktopNotification = vi.fn(async () => undefined);
+      const initialState = stateWithIntervalReminder();
+      const runtimeRule = {
+        ...initialState.healthReminderRules[0],
+        lastTriggeredAt: "2026-07-10T10:45:00.000Z",
+        nextTriggerAt: "2026-07-10T11:30:00.000Z",
+      };
+      const takeHealthReminderRuntimeSnapshot = vi.fn()
+        .mockResolvedValueOnce({
+          version: 1,
+          rules: [runtimeRule],
+          notificationsSentDelta: 1,
+          notificationFailuresDelta: 0,
+          runtimeError: null,
+        })
+        .mockResolvedValue({
+          version: 1,
+          rules: [runtimeRule],
+          notificationsSentDelta: 0,
+          notificationFailuresDelta: 0,
+          runtimeError: null,
+        });
       const saveAppState = vi.fn(async () => undefined);
-      const platform = bridge({
+
+      render(<WorkbenchPage platform={bridge({
         loadAppState: vi.fn(async () => initialState),
         saveAppState,
-        sendDesktopNotification,
+        takeHealthReminderRuntimeSnapshot,
+      })} />);
+
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(saveAppState).toHaveBeenCalled();
+
+      expect(getLatestSavedState(saveAppState).diagnostics.healthNotificationsSent).toBe(1);
+      expect(getLatestSavedState(saveAppState).healthReminderRules[0]).toMatchObject({
+        lastTriggeredAt: "2026-07-10T10:45:00.000Z",
+        nextTriggerAt: "2026-07-10T11:30:00.000Z",
       });
-
-      render(<WorkbenchPage platform={platform} />);
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(screen.getByRole("button", { name: "新增提醒" })).toBeInTheDocument();
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-
-      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
-      expect(sendDesktopNotification).toHaveBeenCalledWith({ title: "站起来", body: "喝水走动" });
-
-      const latestSavedState = getLatestSavedState(saveAppState);
-      expect(latestSavedState.healthReminderRules[0]).toMatchObject({
-        lastTriggeredAt: "2026-07-10T10:00:30.000Z",
-        nextTriggerAt: "2026-07-10T10:45:30.000Z",
-      });
-      expect(latestSavedState.diagnostics.healthNotificationsSent).toBe(1);
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-
-      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("通知发送期间的用户修改不会被旧提醒快照覆盖", async () => {
+  it("旧版本快照不覆盖编辑后的规则并重新同步最新版本", async () => {
+    const initialState = stateWithIntervalReminder();
+    const syncHealthReminderRules = vi.fn<PlatformBridge["syncHealthReminderRules"]>(
+      async () => undefined,
+    );
+    const takeHealthReminderRuntimeSnapshot = vi.fn(async () => ({
+      version: 1,
+      rules: [{ ...initialState.healthReminderRules[0], title: "旧标题" }],
+      notificationsSentDelta: 0,
+      notificationFailuresDelta: 0,
+      runtimeError: null,
+    }));
+
+    render(<WorkbenchPage platform={bridge({
+      loadAppState: vi.fn(async () => initialState),
+      syncHealthReminderRules,
+      takeHealthReminderRuntimeSnapshot,
+    })} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "编辑 站起来" }));
+    await userEvent.clear(screen.getByLabelText("提醒标题"));
+    await userEvent.type(screen.getByLabelText("提醒标题"), "新标题");
+    await userEvent.click(screen.getByRole("button", { name: "保存提醒" }));
+    fireEvent(document, new Event("visibilitychange"));
+
+    await waitFor(() => expect(syncHealthReminderRules).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(syncHealthReminderRules).toHaveBeenLastCalledWith(
+      2,
+      expect.arrayContaining([expect.objectContaining({ title: "新标题" })]),
+    ));
+    expect(await screen.findByText("新标题")).toBeInTheDocument();
+    expect(screen.queryByText("旧标题")).not.toBeInTheDocument();
+  });
+
+  it("调度同步失败时保留用户编辑并在五秒后重试最新规则", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
 
     try {
-      const initialState = stateWithIntervalReminder({
-        nextTriggerAt: "2026-07-10T10:00:30.000Z",
-      });
-      initialState.diagnostics.healthNotificationsSent = 4;
-
-      const pendingNotification = deferred<void>();
-      const sendDesktopNotification = vi.fn(() => pendingNotification.promise);
+      const syncHealthReminderRules = vi.fn<PlatformBridge["syncHealthReminderRules"]>()
+        .mockRejectedValueOnce(new Error("initial sync failed"))
+        .mockRejectedValueOnce(new Error("edit sync failed"))
+        .mockResolvedValue(undefined);
       const saveAppState = vi.fn(async () => undefined);
-
-      render(
-        <WorkbenchPage
-          platform={bridge({
-            loadAppState: vi.fn(async () => initialState),
-            saveAppState,
-            sendDesktopNotification,
-          })}
-        />,
+      const initialState = addOrRestorePlugin(
+        createEmptyAppState("2026-07-11T09:00:00.000Z"),
+        "health-reminder",
+        "2026-07-11T09:00:00.000Z",
       );
 
-      await act(async () => Promise.resolve());
-      await act(async () => vi.advanceTimersByTimeAsync(30_000));
-      expect(sendDesktopNotification).toHaveBeenCalledTimes(1);
+      render(<WorkbenchPage platform={bridge({
+        loadAppState: vi.fn(async () => initialState),
+        syncHealthReminderRules,
+        saveAppState,
+      })} />);
 
-      fireEvent.click(screen.getByRole("button", { name: "打开插件库" }));
-      fireEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
-      fireEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
-      fireEvent.change(screen.getByLabelText("JSON 输入"), { target: { value: '{"name":"pwc"}' } });
-      fireEvent.click(screen.getByRole("button", { name: "格式化" }));
-
-      pendingNotification.resolve(undefined);
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
       });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "新增提醒" }));
+      });
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText("提醒标题"), { target: { value: "喝水" } });
+        fireEvent.change(screen.getByLabelText("提醒文案"), { target: { value: "现在喝水" } });
+        fireEvent.change(screen.getByLabelText("间隔分钟数"), { target: { value: "1" } });
+        fireEvent.click(screen.getByRole("button", { name: "保存提醒" }));
+      });
 
-      const latestSavedState = getLatestSavedState(saveAppState);
-      expect(latestSavedState.pluginInstances.map((item) => item.pluginId)).toEqual([
-        "health-reminder",
-        "json-tools",
-      ]);
-      expect(latestSavedState.layout.map((item) => item.instanceId)).toContain("json-tools-main");
-      expect(latestSavedState.healthReminderRules[0]).toMatchObject({
-        lastTriggeredAt: "2026-07-10T10:00:30.000Z",
-        nextTriggerAt: "2026-07-10T10:45:30.000Z",
-      });
-      expect(latestSavedState.diagnostics).toMatchObject({
-        pluginInstancesAdded: 2,
-        healthNotificationsSent: 5,
-        notificationPermissionFailures: 0,
-        jsonFormatOperations: 1,
-      });
+      expect(saveAppState).toHaveBeenCalled();
+      expect(screen.getByText("喝水")).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent("提醒调度同步失败");
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(syncHealthReminderRules).toHaveBeenLastCalledWith(
+        2,
+        expect.arrayContaining([expect.objectContaining({ title: "喝水" })]),
+      );
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("恢复可见时立即读取原生快照且不会并发读取", async () => {
+    const pending = deferred<HealthReminderRuntimeSnapshot>();
+    const takeHealthReminderRuntimeSnapshot = vi.fn(() => pending.promise);
+
+    render(<WorkbenchPage platform={bridge({ takeHealthReminderRuntimeSnapshot })} />);
+
+    await waitFor(() => expect(takeHealthReminderRuntimeSnapshot).not.toHaveBeenCalled());
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(takeHealthReminderRuntimeSnapshot).toHaveBeenCalledTimes(1));
+    pending.resolve({
+      version: 1,
+      rules: [],
+      notificationsSentDelta: 0,
+      notificationFailuresDelta: 0,
+      runtimeError: null,
+    });
+  });
+
+  it("原生快照读取失败时显示可见错误", async () => {
+    const takeHealthReminderRuntimeSnapshot = vi.fn(async () => {
+      throw new Error("snapshot failed");
+    });
+
+    render(<WorkbenchPage platform={bridge({ takeHealthReminderRuntimeSnapshot })} />);
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("banner")).getByRole("button", { name: "打开插件库" }),
+      ).toBeEnabled(),
+    );
+    fireEvent(document, new Event("visibilitychange"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法读取提醒调度状态");
+  });
+
+  it("通知权限重新允许时同时清除原生运行时错误", async () => {
+    const clearHealthReminderRuntimeError = vi.fn(async () => undefined);
+
+    render(<WorkbenchPage platform={bridge({
+      loadAppState: vi.fn(async () => stateWithIntervalReminder()),
+      getNotificationPermissionStatus: vi.fn(async () => "prompt" as const),
+      requestNotificationPermission: vi.fn(async () => "granted" as const),
+      clearHealthReminderRuntimeError,
+    })} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "开启通知" }));
+    await waitFor(() => expect(clearHealthReminderRuntimeError).toHaveBeenCalledTimes(1));
   });
 
   it("通知权限不可用时，健康提醒插件展示明确提示", async () => {
