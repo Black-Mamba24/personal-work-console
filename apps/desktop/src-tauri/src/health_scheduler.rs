@@ -1,0 +1,366 @@
+use chrono::{DateTime, Duration, Local, LocalResult, NaiveTime, TimeZone, Utc};
+use serde::{Deserialize, Serialize};
+
+const SUSPEND_GAP_SECONDS: i64 = 10;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ReminderMode {
+    Interval,
+    FixedTime,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HealthReminderRule {
+    pub id: String,
+    pub plugin_instance_id: String,
+    pub enabled: bool,
+    pub mode: ReminderMode,
+    pub title: String,
+    pub message: String,
+    pub interval_minutes: Option<i64>,
+    pub fixed_time: Option<String>,
+    pub last_triggered_at: Option<String>,
+    pub next_trigger_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Default)]
+pub(crate) struct SchedulerRuntime {
+    pub version: u64,
+    pub rules: Vec<HealthReminderRule>,
+    pub notifications_sent_delta: u64,
+    pub notification_failures_delta: u64,
+    pub runtime_error: Option<String>,
+}
+
+pub(crate) fn format_utc(value: DateTime<Utc>) -> String {
+    value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn is_due(rule: &HealthReminderRule, now: DateTime<Utc>) -> bool {
+    rule.enabled
+        && rule
+            .next_trigger_at
+            .as_deref()
+            .and_then(|value| {
+                DateTime::parse_from_rfc3339(value)
+                    .ok()
+                    .map(|time| time.with_timezone(&Utc) <= now)
+            })
+            .unwrap_or(false)
+}
+
+pub(crate) fn select_future_local_candidate<Tz: TimeZone>(
+    result: LocalResult<DateTime<Tz>>,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    fn future_utc<Tz: TimeZone>(
+        candidate: DateTime<Tz>,
+        now: DateTime<Utc>,
+    ) -> Option<DateTime<Utc>> {
+        let utc = candidate.with_timezone(&Utc);
+        (utc > now).then_some(utc)
+    }
+
+    match result {
+        LocalResult::Single(candidate) => future_utc(candidate, now),
+        LocalResult::Ambiguous(first, second) => {
+            let first = future_utc(first, now);
+            let second = future_utc(second, now);
+            match (first, second) {
+                (Some(first), Some(second)) => Some(first.min(second)),
+                (Some(first), None) => Some(first),
+                (None, Some(second)) => Some(second),
+                (None, None) => None,
+            }
+        }
+        LocalResult::None => None,
+    }
+}
+
+pub(crate) fn calculate_next_trigger_at(
+    rule: &HealthReminderRule,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, String> {
+    if !rule.enabled {
+        return Ok(None);
+    }
+
+    match rule.mode {
+        ReminderMode::Interval => {
+            let interval_minutes = rule
+                .interval_minutes
+                .filter(|interval_minutes| *interval_minutes > 0)
+                .ok_or_else(|| "间隔分钟数必须是正整数".to_string())?;
+            Ok(Some(format_utc(now + Duration::minutes(interval_minutes))))
+        }
+        ReminderMode::FixedTime => {
+            let fixed_time = rule
+                .fixed_time
+                .as_deref()
+                .ok_or_else(|| "固定时间必须是合法的 HH:mm".to_string())?;
+            let parsed_time = NaiveTime::parse_from_str(fixed_time, "%H:%M")
+                .map_err(|_| "固定时间必须是合法的 HH:mm".to_string())?;
+            let start_date = now.with_timezone(&Local).date_naive();
+
+            for day_offset in 0..=3 {
+                let local_date = start_date + Duration::days(day_offset);
+                let local_datetime = local_date.and_time(parsed_time);
+                if let Some(next) =
+                    select_future_local_candidate(Local.from_local_datetime(&local_datetime), now)
+                {
+                    return Ok(Some(format_utc(next)));
+                }
+            }
+
+            Err("无法计算下一次固定提醒时间".to_string())
+        }
+    }
+}
+
+pub(crate) fn advance_runtime<F>(
+    runtime: &mut SchedulerRuntime,
+    previous_check_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+    mut send: F,
+) where
+    F: FnMut(&HealthReminderRule) -> Result<(), String>,
+{
+    let is_after_suspend =
+        now.signed_duration_since(previous_check_at).num_seconds() > SUSPEND_GAP_SECONDS;
+    let now_iso = format_utc(now);
+    let mut encountered_failure = false;
+
+    for rule in &mut runtime.rules {
+        if !is_due(rule, now) {
+            continue;
+        }
+
+        let next_trigger_at = match calculate_next_trigger_at(rule, now) {
+            Ok(next_trigger_at) => next_trigger_at,
+            Err(error) => {
+                runtime.notification_failures_delta += 1;
+                runtime.runtime_error = Some(error);
+                encountered_failure = true;
+                continue;
+            }
+        };
+
+        rule.next_trigger_at = next_trigger_at;
+        rule.updated_at = now_iso.clone();
+
+        if is_after_suspend {
+            continue;
+        }
+
+        match send(rule) {
+            Ok(()) => {
+                runtime.notifications_sent_delta += 1;
+                if !encountered_failure {
+                    runtime.runtime_error = None;
+                }
+            }
+            Err(error) => {
+                runtime.notification_failures_delta += 1;
+                runtime.runtime_error = Some(error);
+                encountered_failure = true;
+            }
+        }
+
+        rule.last_triggered_at = Some(now_iso.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, Utc};
+
+    fn parse(value: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(value)
+            .unwrap()
+            .with_timezone(&Utc)
+    }
+
+    fn interval_rule(next_trigger_at: &str) -> HealthReminderRule {
+        HealthReminderRule {
+            id: "rule-1".into(),
+            plugin_instance_id: "health-reminder-main".into(),
+            enabled: true,
+            mode: ReminderMode::Interval,
+            title: "站起来".into(),
+            message: "喝水走动".into(),
+            interval_minutes: Some(1),
+            fixed_time: None,
+            last_triggered_at: None,
+            next_trigger_at: Some(next_trigger_at.into()),
+            created_at: "2026-07-11T09:00:00.000Z".into(),
+            updated_at: "2026-07-11T09:00:00.000Z".into(),
+        }
+    }
+
+    fn runtime_with(rule: HealthReminderRule) -> SchedulerRuntime {
+        SchedulerRuntime {
+            version: 1,
+            rules: vec![rule],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn due_interval_rule_sends_once_and_moves_forward() {
+        let now = parse("2026-07-11T10:00:00Z");
+        let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+        let mut sent = Vec::new();
+
+        advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |rule| {
+            sent.push(rule.id.clone());
+            Ok(())
+        });
+
+        assert_eq!(sent, ["rule-1"]);
+        assert_eq!(runtime.version, 1);
+        assert_eq!(runtime.notifications_sent_delta, 1);
+        assert_eq!(
+            runtime.rules[0].last_triggered_at.as_deref(),
+            Some("2026-07-11T10:00:00.000Z")
+        );
+        assert_eq!(
+            runtime.rules[0].next_trigger_at.as_deref(),
+            Some("2026-07-11T10:01:00.000Z")
+        );
+    }
+
+    #[test]
+    fn wake_after_gap_skips_missed_notification() {
+        let now = parse("2026-07-11T10:05:00Z");
+        let mut runtime = runtime_with(interval_rule("2026-07-11T10:01:00Z"));
+        let mut send_count = 0;
+
+        advance_runtime(&mut runtime, parse("2026-07-11T10:00:00Z"), now, |_| {
+            send_count += 1;
+            Ok(())
+        });
+
+        assert_eq!(send_count, 0);
+        assert_eq!(runtime.rules[0].last_triggered_at, None);
+        assert_eq!(
+            runtime.rules[0].next_trigger_at.as_deref(),
+            Some("2026-07-11T10:06:00.000Z")
+        );
+    }
+
+    #[test]
+    fn failed_send_is_counted_and_still_moves_forward() {
+        let now = parse("2026-07-11T10:00:00Z");
+        let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+
+        advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |_| {
+            Err("denied".into())
+        });
+
+        assert_eq!(runtime.notification_failures_delta, 1);
+        assert_eq!(runtime.runtime_error.as_deref(), Some("denied"));
+        assert_eq!(
+            runtime.rules[0].next_trigger_at.as_deref(),
+            Some("2026-07-11T10:01:00.000Z")
+        );
+    }
+
+    #[test]
+    fn due_rules_are_independent_and_disabled_rules_do_not_send() {
+        let now = parse("2026-07-11T10:00:00Z");
+        let mut second = interval_rule("2026-07-11T09:59:59Z");
+        second.id = "rule-2".into();
+        let mut disabled = interval_rule("2026-07-11T09:59:59Z");
+        disabled.id = "rule-3".into();
+        disabled.enabled = false;
+        let mut runtime = SchedulerRuntime {
+            version: 1,
+            rules: vec![interval_rule("2026-07-11T09:59:59Z"), second, disabled],
+            ..Default::default()
+        };
+        let mut attempted = Vec::new();
+
+        advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |rule| {
+            attempted.push(rule.id.clone());
+            if rule.id == "rule-1" {
+                Err("first failed".into())
+            } else {
+                Ok(())
+            }
+        });
+
+        assert_eq!(attempted, ["rule-1", "rule-2"]);
+        assert_eq!(
+            (
+                runtime.notifications_sent_delta,
+                runtime.notification_failures_delta
+            ),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn invalid_schedule_is_rejected() {
+        let now = parse("2026-07-11T10:00:00Z");
+        let mut invalid_interval = interval_rule("2026-07-11T10:01:00Z");
+        invalid_interval.interval_minutes = Some(0);
+        assert!(calculate_next_trigger_at(&invalid_interval, now).is_err());
+
+        invalid_interval.mode = ReminderMode::FixedTime;
+        invalid_interval.interval_minutes = None;
+        invalid_interval.fixed_time = Some("25:99".into());
+        assert!(calculate_next_trigger_at(&invalid_interval, now).is_err());
+    }
+
+    #[test]
+    fn fixed_time_result_is_strictly_in_the_future() {
+        use chrono::Timelike;
+
+        let now = Utc::now();
+        let local_now = now.with_timezone(&chrono::Local);
+        let mut rule = interval_rule(&format_utc(now));
+        rule.mode = ReminderMode::FixedTime;
+        rule.interval_minutes = None;
+        rule.fixed_time = Some(format!("{:02}:{:02}", local_now.hour(), local_now.minute()));
+
+        let next = parse(&calculate_next_trigger_at(&rule, now).unwrap().unwrap());
+
+        assert!(next > now);
+        assert_eq!(
+            next.with_timezone(&chrono::Local).time().hour(),
+            local_now.hour()
+        );
+        assert_eq!(
+            next.with_timezone(&chrono::Local).time().minute(),
+            local_now.minute()
+        );
+    }
+
+    #[test]
+    fn local_time_candidate_handles_missing_and_ambiguous_times() {
+        use chrono::{FixedOffset, LocalResult, TimeZone};
+
+        let now = parse("2026-11-01T05:30:00Z");
+        assert!(select_future_local_candidate::<FixedOffset>(LocalResult::None, now).is_none());
+
+        let offset = FixedOffset::east_opt(0).unwrap();
+        let first = offset
+            .with_ymd_and_hms(2026, 11, 1, 5, 0, 0)
+            .single()
+            .unwrap();
+        let second = offset
+            .with_ymd_and_hms(2026, 11, 1, 6, 0, 0)
+            .single()
+            .unwrap();
+
+        assert_eq!(
+            select_future_local_candidate(LocalResult::Ambiguous(first, second), now),
+            Some(second.with_timezone(&Utc)),
+        );
+    }
+}

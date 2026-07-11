@@ -3,6 +3,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
+#[cfg(test)]
+mod health_scheduler;
+
 fn data_file_path_from_dir(dir: PathBuf) -> Result<PathBuf, String> {
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     Ok(dir.join("app-state.json"))
