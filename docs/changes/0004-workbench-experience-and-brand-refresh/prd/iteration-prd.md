@@ -2,7 +2,7 @@
 
 ## 1. 文档状态与定位
 
-- 状态：产品需求已确认；原生提醒调度增量已获方案批准，待更新后的 spec 书面复核
+- 状态：产品需求已确认；原生提醒调度增量及更新后的 spec 已获书面批准
 - 日期：2026-07-11
 - 父迭代：[Change 0003：文档迭代结构](../../0003-document-iteration-structure/README.md)
 - 需求基线：[Change 0003 完整产品 PRD](../../0003-document-iteration-structure/prd/mvp-prd.md)

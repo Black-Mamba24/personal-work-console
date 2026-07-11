@@ -106,7 +106,7 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 - `docs/changes/0003-document-iteration-structure/superpowers/plans/document-iteration-migration.md`：文档迭代目录迁移实施计划。
 - `docs/changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md`：Change 0004 已确认的增量产品需求，仅作产品参考，不能替代已批准 spec。
 - `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md`：Change 0004 已批准的单一实施 spec。
-- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/plans/workbench-experience-and-brand-refresh.md`：Change 0004 单一分阶段实施计划；原生提醒调度修订通过书面复核后，必须先更新此计划再继续编码。
+- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/plans/workbench-experience-and-brand-refresh.md`：Change 0004 单一分阶段实施计划；原生提醒调度从 Task 7B.1 开始继续执行，不得重做已完成任务。
 - `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`：Change 0004 当前部分验收、真实生命周期阻塞证据与剩余风险；该 change 尚未完成。
 - `apps/`：未来的产品应用，桌面客户端应放在这里。
 - `packages/`：共享核心包，如插件协议、运行时、存储层、通知桥接和共享 UI 原语。

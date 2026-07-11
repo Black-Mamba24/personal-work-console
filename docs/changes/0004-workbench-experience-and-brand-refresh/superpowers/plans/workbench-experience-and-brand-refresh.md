@@ -4,21 +4,23 @@
 
 **Goal:** 在不破坏旧工作台数据的前提下，交付卡片级锁定、三个插件的体验修复、真实 macOS 通知闭环以及“花生桌面”品牌。
 
-**Architecture:** 保持 `plugin-contract → storage → workbench-core → desktop` 四层边界；锁定状态进入 `LayoutItem`，组件临时状态留在插件内部。通知修复必须先完成原生边界诊断，再只修改被证据证明有问题的层。
+**Architecture:** 保持 `plugin-contract → storage → workbench-core → desktop` 四层边界；锁定状态进入 `LayoutItem`，组件临时状态留在插件内部。健康提醒由应用进程内的单用途 Rust 调度线程负责到期检查和即时原生发送，React 只同步规则并取回运行时快照；不新增第二状态文件，也不安排退出后通知。
 
-**Tech Stack:** TypeScript 7、React 19、Vitest 4、react-grid-layout 2、Tauri 2、Rust、lucide-react、jsQR。
+**Tech Stack:** TypeScript 7、React 19、Vitest 4、react-grid-layout 2、Tauri 2、Rust 1.97、Rust 标准库 channel、serde、serde_json、chrono、lucide-react、jsQR。
 
 ## Global Constraints
 
 - Change ID 固定为 `0004-workbench-experience-and-brand-refresh`。
 - 唯一实施依据是 `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md`。
-- 不新增运行时依赖、状态管理库、数据库、动画库、云服务或后台常驻服务。
+- 原生调度只允许新增 `serde`、`serde_json` 和 `chrono`；不新增异步运行时、状态管理库、数据库、动画库、云服务或独立后台服务。
 - Tauri identifier 必须保持 `com.personalworkconsole.desktop`。
 - 默认窗口必须为 `1500×1000`，不新增最小尺寸。
 - 所有新文档与代码注释使用中文；协议字段、API 名称和错误原文可保留英文。
 - 每项行为变更先写失败测试，再做最小实现；每个任务结束时单独提交。
 - 不修改 `prototypes/`，不清理与本 change 无关的代码。
 - 通知真实 `.app` 验收未通过时，不得关闭 change。
+- Mac 睡眠期间错过的提醒不补发；唤醒后基于当前时间重算下一次触发。
+- 完全退出应用后不得继续通知；Rust 线程只能与应用进程同生共死。
 
 ---
 
@@ -41,8 +43,19 @@
 
 **原生与品牌**
 
+- `apps/desktop/src-tauri/src/health_scheduler.rs`：进程内健康提醒调度、时间计算、原生发送和运行时快照。
+- `apps/desktop/src-tauri/src/lib.rs`：启动调度线程、注册 managed state 与三个调度 commands。
+- `apps/desktop/src-tauri/Cargo.toml`：只声明调度器直接使用的 serde/时间依赖。
 - `apps/desktop/src-tauri/tauri.conf.json`：产品名、窗口标题与尺寸。
-- `apps/desktop/src-tauri/capabilities/default.json`：只有通知诊断证明需要时才修改。
+- `apps/desktop/src-tauri/capabilities/default.json`：前端只保留权限查询与用户主动授权 capability。
+
+## 当前执行状态
+
+- Tasks 1–6 已完成并分别提交。
+- Task 7A 已完成真实诊断、`notification:allow-notify` 临时修复和可见错误反馈；WebView 挂起证据触发原 spec 停止条件。
+- Task 8 已完成并生成 `花生桌面.app`。
+- Task 9 已形成部分验收记录，但因原生后台调度未实现而保持未收口。
+- 下一步只执行 Task 7B.1 → 7B.5，然后回到 Task 9 做 fresh verification 与真实 `.app` 验收。
 - `apps/desktop/src-tauri/icons/*`：从已批准概念稿生成正式图标。
 
 ---
@@ -1133,6 +1146,936 @@ git commit -m "fix: restore native health notifications"
 
 ---
 
+### Task 7B.1: Rust 提醒时间引擎
+
+**Files:**
+- Create: `apps/desktop/src-tauri/src/health_scheduler.rs`
+- Modify: `apps/desktop/src-tauri/Cargo.toml`
+- Modify: `apps/desktop/src-tauri/Cargo.lock`
+
+**Interfaces:**
+- Consumes: 前端 `HealthReminderRule` 的现有 camelCase JSON 字段。
+- Produces: `HealthReminderRule`、`SchedulerRuntime`、`calculate_next_trigger_at`、`advance_runtime`，供 Task 7B.2 的线程外壳调用。
+
+- [ ] **Step 1: 声明直接依赖并写失败的纯逻辑测试**
+
+在 `Cargo.toml` 只增加：
+
+```toml
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+```
+
+创建 `health_scheduler.rs`，在 `#[cfg(test)]` 中先写以下断言；此时尚不定义生产函数，让红灯明确指向缺少 `calculate_next_trigger_at` 和 `advance_runtime`：
+
+```rust
+fn parse(value: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(value).unwrap().with_timezone(&Utc)
+}
+
+fn interval_rule(next_trigger_at: &str) -> HealthReminderRule {
+    HealthReminderRule {
+        id: "rule-1".into(),
+        plugin_instance_id: "health-reminder-main".into(),
+        enabled: true,
+        mode: ReminderMode::Interval,
+        title: "站起来".into(),
+        message: "喝水走动".into(),
+        interval_minutes: Some(1),
+        fixed_time: None,
+        last_triggered_at: None,
+        next_trigger_at: Some(next_trigger_at.into()),
+        created_at: "2026-07-11T09:00:00.000Z".into(),
+        updated_at: "2026-07-11T09:00:00.000Z".into(),
+    }
+}
+
+fn runtime_with(rule: HealthReminderRule) -> SchedulerRuntime {
+    SchedulerRuntime { version: 1, rules: vec![rule], ..Default::default() }
+}
+```
+
+```rust
+#[test]
+fn due_interval_rule_sends_once_and_moves_forward() {
+    let now = parse("2026-07-11T10:00:00Z");
+    let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+    let mut sent = Vec::new();
+
+    advance_runtime(
+        &mut runtime,
+        parse("2026-07-11T09:59:59Z"),
+        now,
+        |rule| { sent.push(rule.id.clone()); Ok(()) },
+    );
+
+    assert_eq!(sent, ["rule-1"]);
+    assert_eq!(runtime.notifications_sent_delta, 1);
+    assert_eq!(runtime.rules[0].last_triggered_at.as_deref(), Some("2026-07-11T10:00:00.000Z"));
+    assert_eq!(runtime.rules[0].next_trigger_at.as_deref(), Some("2026-07-11T10:01:00.000Z"));
+}
+
+#[test]
+fn wake_after_gap_skips_missed_notification() {
+    let now = parse("2026-07-11T10:05:00Z");
+    let mut runtime = runtime_with(interval_rule("2026-07-11T10:01:00Z"));
+    let mut send_count = 0;
+
+    advance_runtime(
+        &mut runtime,
+        parse("2026-07-11T10:00:00Z"),
+        now,
+        |_| { send_count += 1; Ok(()) },
+    );
+
+    assert_eq!(send_count, 0);
+    assert_eq!(runtime.rules[0].last_triggered_at, None);
+    assert_eq!(runtime.rules[0].next_trigger_at.as_deref(), Some("2026-07-11T10:06:00.000Z"));
+}
+```
+
+继续加入这些分支测试：
+
+```rust
+#[test]
+fn failed_send_is_counted_and_still_moves_forward() {
+    let now = parse("2026-07-11T10:00:00Z");
+    let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+    advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |_| Err("denied".into()));
+    assert_eq!(runtime.notification_failures_delta, 1);
+    assert_eq!(runtime.runtime_error.as_deref(), Some("denied"));
+    assert_eq!(runtime.rules[0].next_trigger_at.as_deref(), Some("2026-07-11T10:01:00.000Z"));
+}
+
+#[test]
+fn due_rules_are_independent_and_disabled_rules_do_not_send() {
+    let now = parse("2026-07-11T10:00:00Z");
+    let mut second = interval_rule("2026-07-11T09:59:59Z");
+    second.id = "rule-2".into();
+    let mut disabled = interval_rule("2026-07-11T09:59:59Z");
+    disabled.id = "rule-3".into();
+    disabled.enabled = false;
+    let mut runtime = SchedulerRuntime {
+        version: 1,
+        rules: vec![interval_rule("2026-07-11T09:59:59Z"), second, disabled],
+        ..Default::default()
+    };
+    let mut attempted = Vec::new();
+    advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |rule| {
+        attempted.push(rule.id.clone());
+        if rule.id == "rule-1" { Err("first failed".into()) } else { Ok(()) }
+    });
+    assert_eq!(attempted, ["rule-1", "rule-2"]);
+    assert_eq!((runtime.notifications_sent_delta, runtime.notification_failures_delta), (1, 1));
+}
+
+#[test]
+fn invalid_schedule_is_rejected() {
+    let now = parse("2026-07-11T10:00:00Z");
+    let mut invalid_interval = interval_rule("2026-07-11T10:01:00Z");
+    invalid_interval.interval_minutes = Some(0);
+    assert!(calculate_next_trigger_at(&invalid_interval, now).is_err());
+    invalid_interval.mode = ReminderMode::FixedTime;
+    invalid_interval.interval_minutes = None;
+    invalid_interval.fixed_time = Some("25:99".into());
+    assert!(calculate_next_trigger_at(&invalid_interval, now).is_err());
+}
+
+#[test]
+fn fixed_time_result_is_strictly_in_the_future() {
+    use chrono::Timelike;
+    let now = Utc::now();
+    let local_now = now.with_timezone(&chrono::Local);
+    let mut rule = interval_rule(&format_utc(now));
+    rule.mode = ReminderMode::FixedTime;
+    rule.interval_minutes = None;
+    rule.fixed_time = Some(format!("{:02}:{:02}", local_now.hour(), local_now.minute()));
+    let next = parse(&calculate_next_trigger_at(&rule, now).unwrap().unwrap());
+    assert!(next > now);
+    assert_eq!(next.with_timezone(&chrono::Local).time().hour(), local_now.hour());
+    assert_eq!(next.with_timezone(&chrono::Local).time().minute(), local_now.minute());
+}
+```
+
+把本地时间候选选择拆成 `select_future_local_candidate` 纯 helper，并加入：
+
+```rust
+#[test]
+fn local_time_candidate_handles_missing_and_ambiguous_times() {
+    use chrono::{FixedOffset, LocalResult, TimeZone};
+    let now = parse("2026-11-01T05:30:00Z");
+    assert!(select_future_local_candidate::<FixedOffset>(LocalResult::None, now).is_none());
+
+    let offset = FixedOffset::east_opt(0).unwrap();
+    let first = offset.with_ymd_and_hms(2026, 11, 1, 5, 0, 0).single().unwrap();
+    let second = offset.with_ymd_and_hms(2026, 11, 1, 6, 0, 0).single().unwrap();
+    assert_eq!(
+        select_future_local_candidate(LocalResult::Ambiguous(first, second), now),
+        Some(second.with_timezone(&Utc)),
+    );
+}
+```
+
+- [ ] **Step 2: 运行 Rust 测试并确认失败**
+
+Run: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml health_scheduler`
+
+Expected: FAIL，编译错误明确指出 `calculate_next_trigger_at` / `advance_runtime` 尚未定义。
+
+- [ ] **Step 3: 实现最小时间计算与单轮推进**
+
+先声明与前端 JSON 一一对应的类型：
+
+```rust
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ReminderMode { Interval, FixedTime }
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HealthReminderRule {
+    pub id: String,
+    pub plugin_instance_id: String,
+    pub enabled: bool,
+    pub mode: ReminderMode,
+    pub title: String,
+    pub message: String,
+    pub interval_minutes: Option<i64>,
+    pub fixed_time: Option<String>,
+    pub last_triggered_at: Option<String>,
+    pub next_trigger_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Default)]
+pub(crate) struct SchedulerRuntime {
+    pub version: u64,
+    pub rules: Vec<HealthReminderRule>,
+    pub notifications_sent_delta: u64,
+    pub notification_failures_delta: u64,
+    pub runtime_error: Option<String>,
+}
+```
+
+再实现固定规则：
+
+```rust
+const SUSPEND_GAP_SECONDS: i64 = 10;
+
+fn format_utc(value: DateTime<Utc>) -> String {
+    value.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn is_due(rule: &HealthReminderRule, now: DateTime<Utc>) -> bool {
+    rule.enabled
+        && rule.next_trigger_at.as_deref().and_then(|value| {
+            DateTime::parse_from_rfc3339(value).ok().map(|time| time.with_timezone(&Utc) <= now)
+        }).unwrap_or(false)
+}
+```
+
+间隔规则使用 `now + chrono::Duration::minutes(interval)`；固定时间使用 `chrono::Local`、`NaiveTime::parse_from_str("%H:%M")` 和最多未来三天搜索。实现 `select_future_local_candidate<Tz: TimeZone>(result: LocalResult<DateTime<Tz>>, now: DateTime<Utc>) -> Option<DateTime<Utc>>`：`Single` 只返回严格未来值，`Ambiguous` 返回两个候选中严格晚于 `now` 的最早值，`None` 返回 `None` 让调用方继续下一天。
+
+`advance_runtime` 固定顺序：
+
+1. `now - previous_check_at > 10 秒`：所有 overdue 规则只重算 `nextTriggerAt`，不修改 `lastTriggeredAt`，不调用 send。
+2. 正常连续检查：逐条调用 send；成功增加成功增量并清除旧错误，失败增加失败增量并保存错误。
+3. 成功或失败都写 `lastTriggeredAt = now`、`updatedAt = now`，并基于 `now` 推进下一次时间。
+
+- [ ] **Step 4: 运行纯逻辑与全部 Rust 测试**
+
+Run: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml health_scheduler`
+
+Expected: 新增调度测试全部 PASS。
+
+Run: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`
+
+Expected: 原有 4 项存储测试与新增调度测试全部 PASS。
+
+- [ ] **Step 5: 提交纯时间引擎**
+
+```bash
+git add apps/desktop/src-tauri/Cargo.toml apps/desktop/src-tauri/Cargo.lock apps/desktop/src-tauri/src/health_scheduler.rs
+git commit -m "feat: add native reminder engine"
+```
+
+---
+
+### Task 7B.2: Rust 调度线程与 Tauri commands
+
+**Files:**
+- Modify: `apps/desktop/src-tauri/src/health_scheduler.rs`
+- Modify: `apps/desktop/src-tauri/src/lib.rs`
+
+**Interfaces:**
+- Consumes: Task 7B.1 的 `SchedulerRuntime` 和 `advance_runtime`。
+- Produces: `SchedulerHandle::sync_rules`、`take_snapshot`、`clear_runtime_error`，以及 `sync_health_reminder_rules`、`take_health_reminder_runtime_snapshot`、`clear_health_reminder_runtime_error` commands。
+
+- [ ] **Step 1: 写线程状态与快照消费失败测试**
+
+增加可序列化快照和 command：
+
+```rust
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HealthReminderRuntimeSnapshot {
+    version: u64,
+    rules: Vec<HealthReminderRule>,
+    notifications_sent_delta: u64,
+    notification_failures_delta: u64,
+    runtime_error: Option<String>,
+}
+
+enum SchedulerCommand {
+    Replace {
+        version: u64,
+        rules: Vec<HealthReminderRule>,
+        acknowledged: std::sync::mpsc::SyncSender<Result<(), String>>,
+    },
+    ClearError {
+        acknowledged: std::sync::mpsc::SyncSender<Result<(), String>>,
+    },
+}
+```
+
+先写测试并让未实现 API 失败：
+
+```rust
+fn test_handle(mut runtime: SchedulerRuntime) -> SchedulerHandle {
+    let (sender, _receiver) = std::sync::mpsc::channel();
+    runtime.version = 1;
+    SchedulerHandle {
+        sender,
+        runtime: std::sync::Arc::new(std::sync::Mutex::new(runtime)),
+    }
+}
+
+fn runtime_with_counters(sent: u64, failed: u64) -> SchedulerRuntime {
+    SchedulerRuntime {
+        version: 1,
+        notifications_sent_delta: sent,
+        notification_failures_delta: failed,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn taking_snapshot_consumes_diagnostics_once() {
+    let handle = test_handle(runtime_with_counters(2, 1));
+    let first = handle.take_snapshot().expect("首次快照应成功");
+    let second = handle.take_snapshot().expect("第二次快照应成功");
+    assert_eq!((first.notifications_sent_delta, first.notification_failures_delta), (2, 1));
+    assert_eq!((second.notifications_sent_delta, second.notification_failures_delta), (0, 0));
+}
+
+#[test]
+fn invalid_rule_json_does_not_replace_current_runtime() {
+    let handle = test_handle(runtime_with(interval_rule("2026-07-11T10:01:00Z")));
+    assert!(handle.sync_rules_json(2, "{bad").is_err());
+    assert_eq!(handle.take_snapshot().unwrap().version, 1);
+}
+
+#[test]
+fn replace_and_clear_commands_mutate_only_intended_runtime_fields() {
+    let mut runtime = runtime_with(interval_rule("2026-07-11T10:01:00Z"));
+    runtime.runtime_error = Some("denied".into());
+    runtime.notifications_sent_delta = 2;
+    let mut replacement = interval_rule("2026-07-11T11:01:00Z");
+    replacement.title = "新标题".into();
+    let (replace_tx, replace_rx) = std::sync::mpsc::sync_channel(1);
+    process_command(&mut runtime, SchedulerCommand::Replace {
+        version: 2,
+        rules: vec![replacement],
+        acknowledged: replace_tx,
+    });
+    assert_eq!(replace_rx.recv().unwrap(), Ok(()));
+    assert_eq!(runtime.version, 2);
+    assert_eq!(runtime.rules[0].title, "新标题");
+    assert_eq!(runtime.notifications_sent_delta, 2);
+    assert_eq!(runtime.runtime_error.as_deref(), Some("denied"));
+
+    let (clear_tx, clear_rx) = std::sync::mpsc::sync_channel(1);
+    process_command(&mut runtime, SchedulerCommand::ClearError { acknowledged: clear_tx });
+    assert_eq!(clear_rx.recv().unwrap(), Ok(()));
+    assert_eq!(runtime.runtime_error, None);
+    assert_eq!(runtime.version, 2);
+}
+```
+
+- [ ] **Step 2: 运行测试并确认失败**
+
+Run: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml health_scheduler`
+
+Expected: FAIL，缺少 `SchedulerHandle` 与快照消费实现。
+
+- [ ] **Step 3: 实现 managed handle 和线程**
+
+`SchedulerHandle` 只包含：
+
+```rust
+#[derive(Clone)]
+pub(crate) struct SchedulerHandle {
+    sender: std::sync::mpsc::Sender<SchedulerCommand>,
+    runtime: std::sync::Arc<std::sync::Mutex<SchedulerRuntime>>,
+}
+```
+
+- `sync_rules_json` 先 `serde_json::from_str` 并逐条调用 Task 7B.1 校验；全部有效后才发送 `Replace`。
+- `process_command(&mut SchedulerRuntime, SchedulerCommand)` 是线程内唯一 command 应用入口：Replace 只替换版本和规则，ClearError 只清空错误；两者都通过各自 channel 返回确认。
+- `sync_rules` 和 `clear_runtime_error` 使用 `sync_channel(1)` 等待确认，`recv_timeout(Duration::from_secs(2))` 超时返回中文可诊断错误。
+- `take_snapshot` 在同一把 mutex 内 clone 规则和错误，然后用 `std::mem::take` 原子取出两个诊断增量。
+- 调度线程用 `recv_timeout(Duration::from_secs(1))` 唤醒；收到 command 时先应用 command 并确认，再用 `try_recv` 排空队列，最后执行一轮 `advance_runtime`。
+- 发送闭包固定调用：
+
+```rust
+app.notification()
+    .builder()
+    .title(rule.title.clone())
+    .body(rule.message.clone())
+    .show()
+    .map_err(|error| error.to_string())
+```
+
+不创建 shutdown command；进程退出时 sender 和线程自然结束。
+
+- [ ] **Step 4: 注册 Tauri commands**
+
+在 `lib.rs` 增加 `mod health_scheduler;`，在 notification plugin 注册之后、应用进入事件循环之前启动并 manage handle：
+
+```rust
+.setup(|app| {
+    let scheduler = health_scheduler::start(app.handle().clone());
+    app.manage(scheduler);
+    Ok(())
+})
+```
+
+commands 使用 managed state，不直接接触线程内部字段：
+
+```rust
+#[tauri::command]
+fn sync_health_reminder_rules(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+    version: u64,
+    rules_json: String,
+) -> Result<(), String> {
+    scheduler.sync_rules_json(version, &rules_json)
+}
+```
+
+为 `take_health_reminder_runtime_snapshot` 和 `clear_health_reminder_runtime_error` 添加同样薄的 command，并加入 `generate_handler!`。
+
+- [ ] **Step 5: 运行 Rust 测试与原生编译**
+
+Run: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`
+
+Expected: 全部 PASS。
+
+Run: `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`
+
+Expected: Tauri setup、managed state、notification API 与 commands 编译通过。
+
+- [ ] **Step 6: 提交原生线程**
+
+```bash
+git add apps/desktop/src-tauri/src/health_scheduler.rs apps/desktop/src-tauri/src/lib.rs
+git commit -m "feat: run reminders outside the webview"
+```
+
+---
+
+### Task 7B.3: PlatformBridge 原生调度协议
+
+**Files:**
+- Modify: `apps/desktop/src/app/platform.ts`
+- Modify: `apps/desktop/src/app/platform.test.ts`
+- Modify: `apps/desktop/src/app/App.test.tsx`
+- Modify: `apps/desktop/src/plugins/health/HealthReminderPlugin.test.tsx`
+- Modify: `apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx`
+- Modify: `apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
+
+**Interfaces:**
+- Consumes: Task 7B.2 的三个 Tauri commands。
+- Produces: spec 第 8.6 节的 `HealthReminderRuntimeSnapshot` 与三个 `PlatformBridge` 方法。
+
+- [ ] **Step 1: 写 invoke 映射失败测试**
+
+暂时保留 platform test 中 `sendNotification` mock 和两项直接发送测试，先加入新的原生调度协议测试：
+
+```ts
+import type { HealthReminderRule } from "@pwc/storage";
+
+function intervalRule(): HealthReminderRule {
+  return {
+    id: "rule-1",
+    pluginInstanceId: "health-reminder-main",
+    enabled: true,
+    mode: "interval",
+    title: "站起来",
+    message: "喝水走动",
+    intervalMinutes: 1,
+    fixedTime: null,
+    lastTriggeredAt: null,
+    nextTriggerAt: "2026-07-11T10:01:00.000Z",
+    createdAt: "2026-07-11T10:00:00.000Z",
+    updatedAt: "2026-07-11T10:00:00.000Z",
+  };
+}
+
+it("同步完整健康提醒规则到原生调度器", async () => {
+  invoke.mockResolvedValue(undefined);
+  const rules = [intervalRule()];
+  await createTauriPlatformBridge().syncHealthReminderRules(3, rules);
+  expect(invoke).toHaveBeenCalledWith("sync_health_reminder_rules", {
+    version: 3,
+    rulesJson: JSON.stringify(rules),
+  });
+});
+
+it("读取原生运行时快照", async () => {
+  const snapshot = {
+    version: 3,
+    rules: [intervalRule()],
+    notificationsSentDelta: 1,
+    notificationFailuresDelta: 0,
+    runtimeError: null,
+  };
+  invoke.mockResolvedValue(snapshot);
+  await expect(createTauriPlatformBridge().takeHealthReminderRuntimeSnapshot())
+    .resolves.toEqual(snapshot);
+  expect(invoke).toHaveBeenCalledWith("take_health_reminder_runtime_snapshot");
+});
+
+it("清除原生运行时错误", async () => {
+  invoke.mockResolvedValue(undefined);
+  await createTauriPlatformBridge().clearHealthReminderRuntimeError();
+  expect(invoke).toHaveBeenCalledWith("clear_health_reminder_runtime_error");
+});
+```
+
+- [ ] **Step 2: 运行 platform test 并确认失败**
+
+Run: `npm run test --workspace appsdesktop -- --run src/app/platform.test.ts`
+
+Expected: FAIL，`PlatformBridge` 尚无三个原生调度方法。
+
+- [ ] **Step 3: 修改 PlatformBridge**
+
+增加原生调度类型与方法；为保证本任务提交后现有 Workbench 测试仍全绿，暂时保留 `sendNotification` import、`NotificationPayload` 和 `sendDesktopNotification`，统一在 Task 7B.4 替换页面调度测试后删除。增加：
+
+```ts
+import { decodeAppState, type AppState, type HealthReminderRule } from "@pwc/storage";
+
+export type HealthReminderRuntimeSnapshot = {
+  version: number;
+  rules: HealthReminderRule[];
+  notificationsSentDelta: number;
+  notificationFailuresDelta: number;
+  runtimeError: string | null;
+};
+```
+
+真实 bridge 固定映射：
+
+```ts
+async syncHealthReminderRules(version, rules) {
+  await invoke("sync_health_reminder_rules", { version, rulesJson: JSON.stringify(rules) });
+},
+async takeHealthReminderRuntimeSnapshot() {
+  return invoke<HealthReminderRuntimeSnapshot>("take_health_reminder_runtime_snapshot");
+},
+async clearHealthReminderRuntimeError() {
+  await invoke("clear_health_reminder_runtime_error");
+},
+```
+
+更新所有测试 `bridge()` 工厂，在现有 `sendDesktopNotification` 默认值旁增加：
+
+```ts
+syncHealthReminderRules: vi.fn(async () => undefined),
+takeHealthReminderRuntimeSnapshot: vi.fn(async () => ({
+  version: 0,
+  rules: [],
+  notificationsSentDelta: 0,
+  notificationFailuresDelta: 0,
+  runtimeError: null,
+})),
+clearHealthReminderRuntimeError: vi.fn(async () => undefined),
+```
+
+- [ ] **Step 4: 运行平台与全前端测试**
+
+Run: `npm run test --workspace appsdesktop -- --run src/app/platform.test.ts src/app/App.test.tsx src/plugins/health/HealthReminderPlugin.test.tsx src/plugins/json/JsonToolsPlugin.test.tsx src/plugins/qr/QrCodePlugin.test.tsx src/workbench/WorkbenchPage.test.tsx`
+
+Expected: platform 新测试与全部现有前端测试 PASS；旧页面调度接口仍临时存在，但新的原生协议已经可调用。
+
+- [ ] **Step 5: 提交平台协议**
+
+```bash
+git add apps/desktop/src/app apps/desktop/src/plugins/health/HealthReminderPlugin.test.tsx apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx apps/desktop/src/workbench/WorkbenchPage.test.tsx
+git commit -m "refactor: expose native reminder scheduling"
+```
+
+---
+
+### Task 7B.4: Workbench 规则同步与运行时恢复
+
+**Files:**
+- Modify: `apps/desktop/src/app/platform.ts`
+- Modify: `apps/desktop/src/app/platform.test.ts`
+- Modify: `apps/desktop/src/app/App.test.tsx`
+- Modify: `apps/desktop/src/plugins/health/HealthReminderPlugin.test.tsx`
+- Modify: `apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx`
+- Modify: `apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.tsx`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
+- Modify: `apps/desktop/src-tauri/capabilities/default.json`
+
+**Interfaces:**
+- Consumes: Task 7B.3 的三个 `PlatformBridge` 方法。
+- Produces: Rust 唯一到期所有者、5 秒快照/重试循环、规则版本防覆盖和恢复后持久化。
+
+- [ ] **Step 1: 用原生快照测试替换旧页面发送测试**
+
+删除 platform test 中 `sendNotification` mock 和两项直接发送测试，并删除 Workbench 中所有围绕 `sendDesktopNotification`、页面 30 秒 due check 和 `lastHealthCheckAtRef` 的测试。把测试文件类型导入改为 `import type { HealthReminderRuntimeSnapshot, PlatformBridge } from "../app/platform";`，再加入：
+
+```tsx
+it("启动时先跳过错过提醒再同步完整规则", async () => {
+  vi.useFakeTimers();
+  const syncHealthReminderRules = vi.fn(async () => undefined);
+  const initialState = stateWithIntervalReminder({ nextTriggerAt: "2026-07-10T09:59:00.000Z" });
+  vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
+  render(<WorkbenchPage platform={bridge({
+    loadAppState: vi.fn(async () => initialState),
+    syncHealthReminderRules,
+  })} />);
+  await waitFor(() => expect(syncHealthReminderRules).toHaveBeenCalledTimes(1));
+  const [version, rules] = syncHealthReminderRules.mock.calls[0];
+  expect(version).toBe(1);
+  expect(rules[0].nextTriggerAt).toBe("2026-07-10T10:01:00.000Z");
+  vi.useRealTimers();
+});
+
+it("匹配版本快照只合并运行时字段和一次诊断增量", async () => {
+  vi.useFakeTimers();
+  const initialState = stateWithIntervalReminder();
+  const runtimeRule = {
+    ...initialState.healthReminderRules[0],
+    lastTriggeredAt: "2026-07-10T10:45:00.000Z",
+    nextTriggerAt: "2026-07-10T11:30:00.000Z",
+  };
+  const takeSnapshot = vi.fn()
+    .mockResolvedValueOnce({
+      version: 1,
+      rules: [runtimeRule],
+      notificationsSentDelta: 1,
+      notificationFailuresDelta: 0,
+      runtimeError: null,
+    })
+    .mockResolvedValue({
+      version: 1,
+      rules: [runtimeRule],
+      notificationsSentDelta: 0,
+      notificationFailuresDelta: 0,
+      runtimeError: null,
+    });
+  const saveAppState = vi.fn(async () => undefined);
+  render(<WorkbenchPage platform={bridge({
+    loadAppState: vi.fn(async () => initialState),
+    takeHealthReminderRuntimeSnapshot: takeSnapshot,
+    saveAppState,
+  })} />);
+  await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  await waitFor(() => expect(saveAppState).toHaveBeenCalled());
+  expect(getLatestSavedState(saveAppState).diagnostics.healthNotificationsSent).toBe(1);
+  expect(getLatestSavedState(saveAppState).healthReminderRules[0]).toMatchObject({
+    lastTriggeredAt: "2026-07-10T10:45:00.000Z",
+    nextTriggerAt: "2026-07-10T11:30:00.000Z",
+  });
+  vi.useRealTimers();
+});
+
+it("旧版本快照不覆盖编辑后的规则并重新同步最新版本", async () => {
+  const initialState = stateWithIntervalReminder();
+  const syncHealthReminderRules = vi.fn(async () => undefined);
+  const takeHealthReminderRuntimeSnapshot = vi.fn(async () => ({
+    version: 1,
+    rules: [{ ...initialState.healthReminderRules[0], title: "旧标题" }],
+    notificationsSentDelta: 0,
+    notificationFailuresDelta: 0,
+    runtimeError: null,
+  }));
+  render(<WorkbenchPage platform={bridge({
+    loadAppState: vi.fn(async () => initialState),
+    syncHealthReminderRules,
+    takeHealthReminderRuntimeSnapshot,
+  })} />);
+
+  await userEvent.click(await screen.findByRole("button", { name: "编辑 站起来" }));
+  await userEvent.clear(screen.getByLabelText("提醒标题"));
+  await userEvent.type(screen.getByLabelText("提醒标题"), "新标题");
+  await userEvent.click(screen.getByRole("button", { name: "保存提醒" }));
+  fireEvent(document, new Event("visibilitychange"));
+
+  await waitFor(() => expect(syncHealthReminderRules).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(syncHealthReminderRules).toHaveBeenLastCalledWith(
+    2,
+    expect.arrayContaining([expect.objectContaining({ title: "新标题" })]),
+  ));
+  expect(await screen.findByText("新标题")).toBeInTheDocument();
+  expect(screen.queryByText("旧标题")).not.toBeInTheDocument();
+});
+
+it("调度同步失败时保留用户编辑并在五秒后重试最新规则", async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const syncHealthReminderRules = vi.fn()
+    .mockRejectedValueOnce(new Error("initial sync failed"))
+    .mockRejectedValueOnce(new Error("edit sync failed"))
+    .mockResolvedValue(undefined);
+  const saveAppState = vi.fn(async () => undefined);
+  const initialState = addOrRestorePlugin(
+    createEmptyAppState("2026-07-11T09:00:00.000Z"),
+    "health-reminder",
+    "2026-07-11T09:00:00.000Z",
+  );
+  render(<WorkbenchPage platform={bridge({
+    loadAppState: vi.fn(async () => initialState),
+    syncHealthReminderRules,
+    saveAppState,
+  })} />);
+
+  await user.click(await screen.findByRole("button", { name: "新增提醒" }));
+  await user.type(screen.getByLabelText("提醒标题"), "喝水");
+  await user.type(screen.getByLabelText("提醒文案"), "现在喝水");
+  await user.clear(screen.getByLabelText("间隔分钟数"));
+  await user.type(screen.getByLabelText("间隔分钟数"), "1");
+  await user.click(screen.getByRole("button", { name: "保存提醒" }));
+
+  await waitFor(() => expect(saveAppState).toHaveBeenCalled());
+  expect(screen.getByText("喝水")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("提醒调度同步失败");
+  await act(async () => vi.advanceTimersByTimeAsync(5_000));
+  await waitFor(() => expect(syncHealthReminderRules).toHaveBeenLastCalledWith(
+    2,
+    expect.arrayContaining([expect.objectContaining({ title: "喝水" })]),
+  ));
+  vi.useRealTimers();
+});
+```
+
+继续加入以下恢复和错误测试：
+
+```tsx
+it("恢复可见时立即读取原生快照且不会并发读取", async () => {
+  const pending = deferred<HealthReminderRuntimeSnapshot>();
+  const takeSnapshot = vi.fn(() => pending.promise);
+  render(<WorkbenchPage platform={bridge({ takeHealthReminderRuntimeSnapshot: takeSnapshot })} />);
+  await waitFor(() => expect(takeSnapshot).not.toHaveBeenCalled());
+  fireEvent(document, new Event("visibilitychange"));
+  fireEvent(document, new Event("visibilitychange"));
+  await waitFor(() => expect(takeSnapshot).toHaveBeenCalledTimes(1));
+  pending.resolve({
+    version: 1,
+    rules: [],
+    notificationsSentDelta: 0,
+    notificationFailuresDelta: 0,
+    runtimeError: null,
+  });
+});
+
+it("原生快照读取失败时显示可见错误", async () => {
+  const takeSnapshot = vi.fn(async () => { throw new Error("snapshot failed"); });
+  render(<WorkbenchPage platform={bridge({ takeHealthReminderRuntimeSnapshot: takeSnapshot })} />);
+  fireEvent(document, new Event("visibilitychange"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("无法读取提醒调度状态");
+});
+
+it("通知权限重新允许时同时清除原生运行时错误", async () => {
+  const clearRuntimeError = vi.fn(async () => undefined);
+  render(<WorkbenchPage platform={bridge({
+    getNotificationPermissionStatus: vi.fn(async () => "prompt" as const),
+    requestNotificationPermission: vi.fn(async () => "granted" as const),
+    clearHealthReminderRuntimeError: clearRuntimeError,
+  })} />);
+  await userEvent.click(await screen.findByRole("button", { name: "开启通知" }));
+  await waitFor(() => expect(clearRuntimeError).toHaveBeenCalledTimes(1));
+});
+```
+
+- [ ] **Step 2: 运行 Workbench 测试并确认失败**
+
+Run: `npm run test --workspace appsdesktop -- --run src/workbench/WorkbenchPage.test.tsx`
+
+Expected: FAIL，当前仍使用页面发送循环且没有规则同步/快照恢复。
+
+- [ ] **Step 3: 删除旧页面调度器**
+
+从 `platform.ts` 删除 `sendNotification` import、`NotificationPayload` 和 `sendDesktopNotification`，并从所有测试 bridge 工厂删除该字段。
+
+从 Workbench 删除：
+
+- `calculateNextTriggerAt`、`isReminderDue` imports。
+- `CHECK_INTERVAL_MS = 30_000`。
+- `lastHealthCheckAtRef`。
+- 现有包含 `sendDesktopNotification` 的完整 `useEffect`。
+
+保留启动阶段 `rescheduleMissedRules`，它负责应用未运行或睡眠后尚未同步到文件的错过提醒重排。
+
+同时把 capability 收紧为：
+
+```json
+"notification:allow-is-permission-granted",
+"notification:allow-request-permission"
+```
+
+删除 `notification:allow-notify`；Rust 内部即时发送不经过前端 ACL。
+
+- [ ] **Step 4: 实现版本同步与重试**
+
+增加 refs：
+
+```ts
+const healthScheduleVersionRef = useRef(0);
+const healthScheduleSyncedRef = useRef(false);
+const healthRuntimePollRunningRef = useRef(false);
+```
+
+规则定义变化时同步递增版本，并始终读取最新 ref：
+
+```ts
+function syncHealthReminderRules(rules: AppState["healthReminderRules"], incrementVersion: boolean) {
+  if (incrementVersion) healthScheduleVersionRef.current += 1;
+  const version = healthScheduleVersionRef.current;
+  healthScheduleSyncedRef.current = false;
+  return platform.syncHealthReminderRules(version, rules)
+    .then(() => {
+      if (healthScheduleVersionRef.current === version) {
+        healthScheduleSyncedRef.current = true;
+        setHealthNotificationError(null);
+      }
+    })
+    .catch((error) => {
+      if (healthScheduleVersionRef.current === version) {
+        setHealthNotificationError("提醒调度同步失败，请保持应用运行并重试");
+      }
+      throw error;
+    });
+}
+```
+
+初始 load 与 `handleHealthReminderRulesChange` 都同步完整规则，非规则状态保存不得调用。
+
+- [ ] **Step 5: 实现快照合并与可见恢复**
+
+建立单一 5 秒 effect：未同步时重试当前 `appStateRef.healthReminderRules`；已同步时调用 `takeHealthReminderRuntimeSnapshot`。快照版本匹配时只按 ID 合并 `lastTriggeredAt`、`nextTriggerAt`、`updatedAt`，诊断使用 delta 增加，运行时错误更新本地状态；版本不匹配时忽略 rule fields 并重新同步当前规则。
+
+只有规则字段或诊断真正变化时才调用 `persistState`。`visibilitychange` 变为 `visible` 时调用同一个 guarded 函数，cleanup 时移除 listener 和 interval。
+
+权限回调改为：
+
+```tsx
+onNotificationPermissionGranted={() => {
+  setHealthNotificationError(null);
+  void platform.clearHealthReminderRuntimeError().catch(() => undefined);
+}}
+```
+
+- [ ] **Step 6: 运行 Workbench、Health 与全前端测试**
+
+Run: `npm run test --workspace appsdesktop -- --run src/workbench/WorkbenchPage.test.tsx src/plugins/health/HealthReminderPlugin.test.tsx`
+
+Expected: PASS，不再有任何 `sendDesktopNotification` 测试或调用。
+
+Run: `npm test`
+
+Expected: 全部 workspace 测试 PASS。
+
+- [ ] **Step 7: 提交 Workbench 协调层**
+
+```bash
+git add apps/desktop/src/app apps/desktop/src/plugins/health/HealthReminderPlugin.test.tsx apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx apps/desktop/src/workbench apps/desktop/src-tauri/capabilities/default.json
+git commit -m "feat: sync reminders with native runtime"
+```
+
+---
+
+### Task 7B.5: 原生构建、生命周期验收与 review 更新
+
+**Files:**
+- Modify: `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`
+- Modify: `docs/changes/0004-workbench-experience-and-brand-refresh/README.md`
+- Modify: `docs/README.md`
+- Modify: `AGENTS.md`
+
+**Interfaces:**
+- Consumes: Tasks 7B.1–7B.4 的完整原生调度实现。
+- Produces: 可审计的自动化、`.app` 生命周期和睡眠验收证据。
+
+- [ ] **Step 1: 运行 fresh 自动化与构建**
+
+```bash
+npm test
+npm run build --workspace appsdesktop
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+npm run tauri --workspace appsdesktop -- build
+```
+
+Expected: 全部 exit 0；记录测试文件数、测试数、Rust 测试数和 `花生桌面.app` 路径。
+
+- [ ] **Step 2: 静态检查单一调度所有者和最小权限**
+
+```bash
+if rg -n 'sendDesktopNotification|sendNotification|lastHealthCheckAtRef|CHECK_INTERVAL_MS' apps/desktop/src; then exit 1; fi
+node -e 'const c=require("./apps/desktop/src-tauri/capabilities/default.json"); const p=c.permissions; if(!p.includes("notification:allow-is-permission-granted")||!p.includes("notification:allow-request-permission")||p.includes("notification:allow-notify")) process.exit(1)'
+test -d 'apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app'
+```
+
+Expected: exit 0；前端没有第二套到期发送路径。
+
+- [ ] **Step 3: 验证前台、最小化和隐藏**
+
+在同一条 1 分钟规则上依次执行：
+
+1. 前台等待一次通知，记录系统时间、通知标题和规则下一次时间。
+2. 最小化等待一次通知，确认 WebView 即使挂起仍通知。
+3. 隐藏等待一次通知，确认仍通知。
+4. 在两个状态切换边界前后观察同一计划时间，确认只出现一条通知。
+5. 恢复窗口，确认插件的上次/下次时间和诊断与原生运行一致。
+
+每一步保留系统通知截图或时间记录；任何一步失败都不得关闭 change。
+
+- [ ] **Step 4: 验证规则变更、睡眠和退出**
+
+1. 在临近到期前编辑标题或间隔，后续只按新规则通知。
+2. 在临近到期前删除规则，旧版本结果不恢复规则且后续不通知。
+3. 设置 1 分钟规则，让 Mac 睡眠超过 1 分钟；唤醒时不补发，下一次时间位于未来，之后正常周期通知一次。
+4. 设置 1 分钟规则后完全退出应用，等待超过 1 分钟，不出现通知；重启后不补发退出期间提醒。
+5. 在 macOS“系统设置 → 通知”中关闭花生桌面通知后等待一次到期，确认规则仍推进下一次时间；恢复窗口后检查权限指引。随后重新开启通知并等待下一周期，确认通知恢复且旧错误清除。
+
+- [ ] **Step 5: 更新验收记录并决定是否收口**
+
+把每项真实结果、命令、exit code、测试数量和剩余风险写入现有 review。只有 Step 1–4 全部通过时：
+
+- Change README 改为“已实现，验收结果见 review”。
+- `docs/README.md` 把 0004 标记为已收口的当前增量需求。
+- `AGENTS.md` 把 spec 和 review 路由标记为已实施。
+
+任何真实项失败时继续保持“实现中”，并写清失败状态和复现证据。
+
+- [ ] **Step 6: 提交原生验收记录**
+
+```bash
+git add docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md docs/changes/0004-workbench-experience-and-brand-refresh/README.md docs/README.md AGENTS.md
+git commit -m "docs: verify native reminder scheduling"
+```
+
+---
+
 ### Task 8: 花生桌面品牌、窗口与正式图标
 
 **Files:**
@@ -1230,7 +2173,7 @@ git commit -m "feat: rename app to 花生桌面"
 ### Task 9: 全量验证、对抗性审查与 Change 收口
 
 **Files:**
-- Create: `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`
+- Modify: `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`
 - Modify: `docs/changes/0004-workbench-experience-and-brand-refresh/README.md`
 - Modify: `docs/README.md`
 - Modify: `AGENTS.md`
@@ -1280,9 +2223,9 @@ Expected: 全部符合 spec；任何一项失败都回到对应任务修复并�
 
 - [ ] **Step 6: 执行真实剪贴板与通知验收**
 
-在 `花生桌面.app` 中执行：JSON 格式化自动复制、JSON 压缩自动复制、二维码图片 `Command+V`、通知首次授权、通知前台/最小化/隐藏/退出四状态。
+在 fresh 构建的 `花生桌面.app` 中重新执行：JSON 格式化自动复制、JSON 压缩自动复制、二维码图片 `Command+V`、通知首次授权、前台/最小化/隐藏/退出四状态、状态切换不重复、睡眠超过一个周期不补发，以及临近到期编辑/删除只采用最新规则。
 
-Expected: 全部符合 Task 7 和 spec 第 14 节；无法执行的项目必须保持 change 未完成。
+Expected: 全部符合 Task 7B.5 和 spec 第 14 节；无法执行的项目必须保持 change 未完成。Task 7B.5 的定向证据可以引用，但本步骤仍需确认最终构建包含同一提交且没有后续回归。
 
 - [ ] **Step 7: 写验收 review**
 
@@ -1321,6 +2264,6 @@ git commit -m "docs: record 0004 acceptance"
 
 ## 执行顺序与检查点
 
-严格按 Task 1 → 9 执行。Task 1–3 建立持久化与工作台基础；Task 4–6 完成插件体验；Task 7 是带停止条件的原生可靠性门禁；Task 8 完成品牌；Task 9 统一验收与收口。
+历史执行已完成 Task 1–6、Task 7A 和 Task 8，并在 Task 9 留下部分验收记录。当前从 Task 7B.1 开始，严格按 `7B.1 → 7B.2 → 7B.3 → 7B.4 → 7B.5 → Task 9` 执行；不得重新实现已完成任务，也不得在 7B.4 之前删除旧页面接口造成中间提交红灯。Task 9 只在原生生命周期矩阵全部通过后收口 Change 0004。
 
-每个任务提交后先做该任务的 spec 一致性审查，再进入下一任务。通知 Task 7 如果触发“计时器暂停”停止条件，必须暂停整份计划，修订 spec 并重新获得用户批准。
+每个任务提交后先做该任务的 spec 一致性审查，再进入下一任务。Task 7A 的“计时器暂停”停止条件已经触发并完成 spec 修订与用户批准；后续如果实现需要 Rust 接管完整 `AppState`、新增第二状态文件或安排退出后通知，视为新的范围变化，必须再次停止并重新评审。
