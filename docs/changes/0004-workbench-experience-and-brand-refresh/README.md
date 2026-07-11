@@ -2,7 +2,7 @@
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
 - 父迭代：[Change 0003：文档迭代结构](../0003-document-iteration-structure/README.md)
-- 状态：实现中；原生提醒调度 spec 已批准，实施计划已更新，待继续编码与真实验收
+- 状态：实现中；原生提醒调度已实现，前台/最小化/隐藏/退出真实验收通过，待睡眠、系统通知关闭和若干真实 UI 人工验收
 - 类型：产品行为、插件交互、桌面品牌与可靠性修复
 
 ## 目标
@@ -52,6 +52,6 @@ spec 已获得用户书面批准，实施计划见：
 - [花生桌面工作台体验与品牌更新实施计划](superpowers/plans/workbench-experience-and-brand-refresh.md)
 - [Change 0004 部分验收与阻塞记录](superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
 
-当前已完成卡片级锁定、插件交互修复、通知发送 capability 与可见错误反馈，以及“花生桌面”品牌更新。真实打包应用在最小化或隐藏后会挂起 WebView，现有前端计时器无法满足后台提醒要求，已命中 spec 第 8.4 节停止条件。
+当前已完成卡片级锁定、插件交互修复、原生提醒调度、通知运行时快照同步，以及“花生桌面”品牌更新。真实打包应用已通过前台、最小化、隐藏、完全退出和重启不补发验收。
 
-原生调度方案已完成产品确认和 spec 书面批准，现有单一实施计划已加入 Task 7B.1–7B.5。原生实现和真实 `.app` 生命周期矩阵完成前，本 change 保持“实现中”，不得标记为完成。
+本 change 仍保持“实现中”：Mac 睡眠、系统设置中关闭/恢复通知、真实 UI 临界编辑/删除、真实剪贴板、二维码图片粘贴、文件选择和布局重启恢复尚未完整人工验收，不得标记为完成。
