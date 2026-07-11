@@ -660,22 +660,12 @@ code {
   gap: 16px;
 }
 
-.health-reminder__overview {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #eef1ec;
-}
-
-.health-reminder__overview strong,
 .health-reminder__permission strong {
   display: block;
   font-size: 13px;
   line-height: 20px;
 }
 
-.health-reminder__label,
 .health-reminder__permission p,
 .health-reminder__empty {
   margin: 0;
@@ -691,23 +681,26 @@ code {
   color: #7f5d1a;
 }
 
-.health-reminder__section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.health-reminder__section-header {
+.health-reminder__toolbar,
+.health-reminder__rule-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.health-reminder__section-header h3 {
-  margin: 0;
-  font-size: 13px;
-  line-height: 20px;
+.health-reminder__toolbar {
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef1ec;
+  color: #4b514d;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.health-reminder__section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .health-reminder__checkbox {
@@ -802,14 +795,14 @@ code {
 .health-reminder__rule-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .health-reminder__rule {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 0;
+  gap: 8px;
+  padding: 10px 0;
   border-top: 1px solid #eef1ec;
 }
 
@@ -861,10 +854,16 @@ code {
   gap: 8px 12px;
 }
 
-.health-reminder__rule-meta {
+.health-reminder__rule-meta,
+.health-reminder__rule-footer {
   color: #69706b;
   font-size: 12px;
   line-height: 16px;
+}
+
+.health-reminder__rule-footer .health-reminder__rule-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 
 .health-reminder__error {
@@ -1042,7 +1041,6 @@ code {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .health-reminder__overview,
   .health-reminder__form-grid {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -470,7 +470,7 @@ describe("WorkbenchPage", () => {
 
     expect(await screen.findByText("通知权限不可用")).toBeInTheDocument();
     expect(
-      screen.getByText("请在系统设置 > 通知中允许 Personal Work Console 发送通知。"),
+      screen.getByText("请在系统设置 > 通知中允许花生桌面发送通知。"),
     ).toBeInTheDocument();
   });
 
