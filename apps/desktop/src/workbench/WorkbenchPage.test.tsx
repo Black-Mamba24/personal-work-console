@@ -152,6 +152,13 @@ const qrCanvasContext = {
 };
 
 describe("WorkbenchPage", () => {
+  it("使用花生桌面作为可见品牌", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+
+    expect(await screen.findByRole("heading", { name: "花生桌面" })).toBeInTheDocument();
+    expect(screen.queryByText("Personal Work Console")).not.toBeInTheDocument();
+  });
+
   it("状态加载失败时展示错误且允许重试", async () => {
     const loadAppState = vi
       .fn()

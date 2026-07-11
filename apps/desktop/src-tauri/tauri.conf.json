@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Personal Work Console",
+  "productName": "花生桌面",
   "version": "0.1.0",
   "identifier": "com.personalworkconsole.desktop",
   "build": {
@@ -12,9 +12,9 @@
   "app": {
     "windows": [
       {
-        "title": "个人工作台",
-        "width": 800,
-        "height": 600
+        "title": "花生桌面",
+        "width": 1500,
+        "height": 1000
       }
     ],
     "security": {

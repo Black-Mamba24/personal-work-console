@@ -745,7 +745,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       <div ref={contentRef}>
         <header className="toolbar" style={toolbarStyle}>
           <div className="toolbar__brand">
-            <h1>Personal Work Console</h1>
+            <h1>花生桌面</h1>
             <p>本地工作台 · macOS</p>
           </div>
 
