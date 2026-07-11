@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { PlatformBridge } from "../../app/platform";
@@ -17,7 +17,88 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
   };
 }
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
+}
+
 describe("JsonToolsPlugin", () => {
+  it("格式化成功后更新输出并自动复制", async () => {
+    const writeClipboard = vi.fn(async () => undefined);
+    render(<JsonToolsPlugin platform={bridge({ writeClipboard })} />);
+
+    fireEvent.change(screen.getByLabelText("JSON 输入"), {
+      target: { value: '{"name":"pwc"}' },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "格式化" }));
+
+    expect(screen.getByLabelText("JSON 输出")).toHaveValue('{\n  "name": "pwc"\n}');
+    await waitFor(() =>
+      expect(writeClipboard).toHaveBeenCalledWith('{\n  "name": "pwc"\n}'),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("已格式化并复制");
+    expect(screen.queryByRole("button", { name: "复制输出" })).not.toBeInTheDocument();
+  });
+
+  it("复制失败仍保留新输出并提示失败", async () => {
+    render(
+      <JsonToolsPlugin
+        platform={bridge({
+          writeClipboard: vi.fn(async () => {
+            throw new Error("denied");
+          }),
+        })}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("JSON 输入"), { target: { value: "[1, 2]" } });
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+
+    expect(screen.getByLabelText("JSON 输出")).toHaveValue("[1,2]");
+    expect(await screen.findByRole("status")).toHaveTextContent("已生成输出，但复制失败");
+  });
+
+  it("解析失败时保留上一份输出且不再次写入剪贴板", async () => {
+    const writeClipboard = vi.fn(async () => undefined);
+    render(<JsonToolsPlugin platform={bridge({ writeClipboard })} />);
+
+    const input = screen.getByLabelText("JSON 输入");
+    fireEvent.change(input, { target: { value: "{}" } });
+    await userEvent.click(screen.getByRole("button", { name: "格式化" }));
+    await waitFor(() => expect(writeClipboard).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(input, { target: { value: "{" } });
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+
+    expect(screen.getByLabelText("JSON 输出")).toHaveValue("{}");
+    expect(writeClipboard).toHaveBeenCalledTimes(1);
+  });
+
+  it("较早复制后完成时不会覆盖较新的 Toast", async () => {
+    const firstCopy = deferred();
+    const secondCopy = deferred();
+    const writeClipboard = vi
+      .fn<PlatformBridge["writeClipboard"]>()
+      .mockImplementationOnce(async () => firstCopy.promise)
+      .mockImplementationOnce(async () => secondCopy.promise);
+    render(<JsonToolsPlugin platform={bridge({ writeClipboard })} />);
+
+    fireEvent.change(screen.getByLabelText("JSON 输入"), {
+      target: { value: '{"name":"pwc"}' },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "格式化" }));
+    await userEvent.click(screen.getByRole("button", { name: "压缩" }));
+
+    await act(async () => secondCopy.resolve());
+    expect(await screen.findByRole("status")).toHaveTextContent("已压缩并复制");
+
+    await act(async () => firstCopy.resolve());
+    expect(screen.getByRole("status")).toHaveTextContent("已压缩并复制");
+  });
+
   it("格式化失败时把错误显示在输入区下方，并保留上一份合法输出", async () => {
     render(<JsonToolsPlugin platform={bridge()} />);
 

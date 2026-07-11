@@ -343,11 +343,32 @@ code {
 }
 
 .json-tools {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
   flex-direction: column;
   gap: 12px;
+}
+
+.json-tools__toast {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  padding: 6px 10px;
+  border: 1px solid rgba(47, 125, 104, 0.24);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #2f7d68;
+  box-shadow: 0 8px 24px rgba(35, 39, 37, 0.12);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.json-tools__toast--error {
+  border-color: rgba(161, 61, 45, 0.24);
+  color: #a13d2d;
 }
 
 .json-tools__actions {

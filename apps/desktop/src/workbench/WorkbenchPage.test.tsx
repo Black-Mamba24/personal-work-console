@@ -799,7 +799,7 @@ describe("WorkbenchPage", () => {
     expect(screen.getByRole("button", { name: "格式化" })).toHaveFocus();
   });
 
-  it("JSON 插件在输出为空时禁用复制，生成输出后通过平台写入剪贴板", async () => {
+  it("JSON 插件生成输出后自动通过平台写入剪贴板", async () => {
     const writeClipboard = vi.fn(async () => undefined);
     render(<WorkbenchPage platform={bridge({ writeClipboard })} />);
 
@@ -807,14 +807,15 @@ describe("WorkbenchPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
     await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
 
-    const copyButton = screen.getByRole("button", { name: "复制输出" });
-    expect(copyButton).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "复制输出" })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("JSON 输入"), { target: { value: '{"name":"pwc"}' } });
     await userEvent.click(screen.getByRole("button", { name: "格式化" }));
-    await userEvent.click(copyButton);
 
-    expect(writeClipboard).toHaveBeenCalledWith('{\n  "name": "pwc"\n}');
+    await waitFor(() =>
+      expect(writeClipboard).toHaveBeenCalledWith('{\n  "name": "pwc"\n}'),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("已格式化并复制");
   });
 
   it("JSON 插件解析失败时保留上一份合法输出", async () => {

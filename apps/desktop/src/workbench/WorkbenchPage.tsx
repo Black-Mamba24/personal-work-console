@@ -104,7 +104,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function createPluginSummary(pluginId: PluginId) {
   if (pluginId === "json-tools") {
     return {
-      lines: ["格式化、压缩与复制输出", "输入区与输出区占位"],
+      lines: ["格式化、压缩并自动复制", "输入区与输出区占位"],
       accent: "json",
       primary: "格式化",
       rows: ["输入区", "输出区"],
