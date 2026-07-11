@@ -232,6 +232,21 @@ describe("HealthReminderPlugin", () => {
     await waitFor(() => expect(screen.queryByText("通知权限尚未开启")).not.toBeInTheDocument());
   });
 
+  it("重新读取到已授权状态时通知上层清除运行时错误", async () => {
+    const onNotificationPermissionGranted = vi.fn();
+    render(
+      <HealthReminderPlugin
+        notificationRuntimeError="旧的通知错误"
+        onNotificationPermissionGranted={onNotificationPermissionGranted}
+        onRulesChange={vi.fn()}
+        platform={bridge()}
+        rules={[]}
+      />,
+    );
+
+    await waitFor(() => expect(onNotificationPermissionGranted).toHaveBeenCalledTimes(1));
+  });
+
   it("请求通知权限失败时不静默失败", async () => {
     render(
       <HealthReminderPlugin

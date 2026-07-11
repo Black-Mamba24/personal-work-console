@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { HealthReminderRule } from "@pwc/storage";
 import { Pencil, Trash2 } from "lucide-react";
 import type { NotificationPermissionStatus, PlatformBridge } from "../../app/platform";
@@ -16,6 +16,7 @@ type HealthReminderPluginProps = {
   onRulesChange: (rules: HealthReminderRule[]) => void;
   platform: PlatformBridge;
   notificationRuntimeError?: string | null;
+  onNotificationPermissionGranted?: () => void;
 };
 
 type RuleDraft = {
@@ -116,6 +117,7 @@ export function HealthReminderPlugin({
   onRulesChange,
   platform,
   notificationRuntimeError = null,
+  onNotificationPermissionGranted,
 }: HealthReminderPluginProps) {
   const [editorState, setEditorState] = useState<EditorState | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -123,6 +125,11 @@ export function HealthReminderPlugin({
     useState<NotificationPermissionStatus | null>(null);
   const [permissionLoadError, setPermissionLoadError] = useState(false);
   const [permissionRequestError, setPermissionRequestError] = useState<string | null>(null);
+  const onNotificationPermissionGrantedRef = useRef(onNotificationPermissionGranted);
+
+  useEffect(() => {
+    onNotificationPermissionGrantedRef.current = onNotificationPermissionGranted;
+  }, [onNotificationPermissionGranted]);
 
   useEffect(() => {
     let disposed = false;
@@ -132,6 +139,9 @@ export function HealthReminderPlugin({
         if (!disposed) {
           setNotificationPermissionStatus(status);
           setPermissionLoadError(false);
+          if (status === "granted") {
+            onNotificationPermissionGrantedRef.current?.();
+          }
         }
       })
       .catch(() => {
@@ -337,8 +347,12 @@ export function HealthReminderPlugin({
   async function handleRequestNotificationPermission() {
     setPermissionRequestError(null);
     try {
-      setNotificationPermissionStatus(await platform.requestNotificationPermission());
+      const status = await platform.requestNotificationPermission();
+      setNotificationPermissionStatus(status);
       setPermissionLoadError(false);
+      if (status === "granted") {
+        onNotificationPermissionGrantedRef.current?.();
+      }
     } catch {
       setPermissionRequestError("无法请求通知权限，请在系统设置中开启。");
     }

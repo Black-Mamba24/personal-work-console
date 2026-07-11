@@ -166,6 +166,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  const [healthNotificationError, setHealthNotificationError] = useState<string | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
   const [lockFeedbackInstanceId, setLockFeedbackInstanceId] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -340,6 +341,12 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
         if (disposed) {
           return;
+        }
+
+        if (notificationPermissionFailures > 0) {
+          setHealthNotificationError("提醒已到期，但通知发送失败，请检查系统通知权限");
+        } else if (healthNotificationsSent > 0) {
+          setHealthNotificationError(null);
         }
 
         const latestState = appStateRef.current;
@@ -887,6 +894,8 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                   {instance.pluginId === "health-reminder" && appState ? (
                     <div className="plugin-card__body plugin-card__body--health">
                       <HealthReminderPlugin
+                        notificationRuntimeError={healthNotificationError}
+                        onNotificationPermissionGranted={() => setHealthNotificationError(null)}
                         onRulesChange={(rules) =>
                           handleHealthReminderRulesChange(instance.instanceId, rules)
                         }

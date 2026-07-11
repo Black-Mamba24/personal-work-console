@@ -303,6 +303,48 @@ describe("WorkbenchPage", () => {
         lastTriggeredAt: "2026-07-10T10:00:30.000Z",
         nextTriggerAt: "2026-07-10T10:45:30.000Z",
       });
+      expect(
+        screen.getByText("提醒已到期，但通知发送失败，请检查系统通知权限"),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("后续通知发送成功时清除运行时错误", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-10T10:00:00.000Z"));
+
+    try {
+      const initialState = stateWithIntervalReminder({
+        intervalMinutes: 1,
+        nextTriggerAt: "2026-07-10T10:00:30.000Z",
+      });
+      const sendDesktopNotification = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("native send failed"))
+        .mockResolvedValueOnce(undefined);
+
+      render(
+        <WorkbenchPage
+          platform={bridge({
+            loadAppState: vi.fn(async () => initialState),
+            sendDesktopNotification,
+          })}
+        />,
+      );
+      await act(async () => Promise.resolve());
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(
+        screen.getByText("提醒已到期，但通知发送失败，请检查系统通知权限"),
+      ).toBeInTheDocument();
+
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+
+      expect(sendDesktopNotification).toHaveBeenCalledTimes(2);
+      expect(
+        screen.queryByText("提醒已到期，但通知发送失败，请检查系统通知权限"),
+      ).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
