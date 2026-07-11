@@ -95,6 +95,7 @@ function isSameLayout(a: LayoutItem | null, b: LayoutItem): boolean {
     a.y === b.y &&
     a.w === b.w &&
     a.h === b.h &&
+    a.locked === b.locked &&
     a.minW === b.minW &&
     a.minH === b.minH &&
     a.maxW === b.maxW &&
@@ -135,12 +136,15 @@ export function addOrRestorePlugin(state: AppState, pluginId: PluginId, nowIso: 
       lastLayout.h > 0 &&
       lastLayout.w <= GRID_COLUMNS
         ? lastLayout
-        : createLayoutItem(
-            existingInstance.instanceId,
-            pluginId,
-            lastLayout?.x ?? 0,
-            lastLayout?.y ?? 0,
-          );
+        : {
+            ...createLayoutItem(
+              existingInstance.instanceId,
+              pluginId,
+              lastLayout?.x ?? 0,
+              lastLayout?.y ?? 0,
+            ),
+            locked: lastLayout?.locked ?? true,
+          };
     const layoutItem = placeLayoutItem(
       state.layout,
       preferredLayout,
@@ -268,6 +272,26 @@ export function updateLayout(state: AppState, layout: LayoutItem[], nowIso: stri
   };
 }
 
+export function setPluginLayoutLocked(
+  state: AppState,
+  instanceId: string,
+  locked: boolean,
+  nowIso: string,
+): AppState {
+  const current = state.layout.find((item) => item.instanceId === instanceId);
+  if (!current || current.locked === locked) {
+    return state;
+  }
+
+  return updateLayout(
+    state,
+    state.layout.map((item) =>
+      item.instanceId === instanceId ? { ...item, locked } : item,
+    ),
+    nowIso,
+  );
+}
+
 export function resetLayout(state: AppState, nowIso: string): AppState {
   const nextLayout: LayoutItem[] = [];
 
@@ -276,10 +300,12 @@ export function resetLayout(state: AppState, nowIso: string): AppState {
       return item;
     }
 
-    const layoutItem = placeLayoutItem(
-      nextLayout,
-      createLayoutItem(item.instanceId, item.pluginId, 0, 0),
-    );
+    const previous = state.layout.find((layout) => layout.instanceId === item.instanceId)
+      ?? item.lastLayout;
+    const layoutItem = placeLayoutItem(nextLayout, {
+      ...createLayoutItem(item.instanceId, item.pluginId, 0, 0),
+      locked: previous?.locked ?? true,
+    });
     nextLayout.push(layoutItem);
 
     return {
