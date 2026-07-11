@@ -136,7 +136,7 @@ pub(crate) fn process_command(runtime: &mut SchedulerRuntime, command: Scheduler
             acknowledged,
         } => {
             runtime.version = version;
-            runtime.rules = rules;
+            runtime.rules = normalize_replaced_rules(rules, Utc::now());
             let _ = acknowledged.send(Ok(()));
         }
         SchedulerCommand::ClearError { acknowledged } => {
@@ -229,6 +229,26 @@ fn is_due(rule: &HealthReminderRule, now: DateTime<Utc>) -> bool {
                     .map(|time| time.with_timezone(&Utc) <= now)
             })
             .unwrap_or(false)
+}
+
+fn normalize_replaced_rules(
+    mut rules: Vec<HealthReminderRule>,
+    now: DateTime<Utc>,
+) -> Vec<HealthReminderRule> {
+    let now_iso = format_utc(now);
+
+    for rule in &mut rules {
+        if !is_due(rule, now) {
+            continue;
+        }
+
+        if let Ok(next_trigger_at) = calculate_next_trigger_at(rule, now) {
+            rule.next_trigger_at = next_trigger_at;
+            rule.updated_at = now_iso.clone();
+        }
+    }
+
+    rules
 }
 
 pub(crate) fn select_future_local_candidate<Tz: TimeZone>(
@@ -626,5 +646,20 @@ mod tests {
         assert_eq!(clear_rx.recv().unwrap(), Ok(()));
         assert_eq!(runtime.runtime_error, None);
         assert_eq!(runtime.version, 2);
+    }
+
+    #[test]
+    fn replaced_past_due_rules_move_forward_without_notification_diagnostics() {
+        let rules = normalize_replaced_rules(
+            vec![interval_rule("2026-07-11T09:59:30Z")],
+            parse("2026-07-11T10:00:00Z"),
+        );
+
+        assert_eq!(rules[0].last_triggered_at, None);
+        assert_eq!(
+            rules[0].next_trigger_at.as_deref(),
+            Some("2026-07-11T10:01:00.000Z")
+        );
+        assert_eq!(rules[0].updated_at.as_str(), "2026-07-11T10:00:00.000Z");
     }
 }
