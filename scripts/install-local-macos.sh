@@ -12,6 +12,7 @@ BUNDLE_DIR="$REPO_ROOT/apps/desktop/src-tauri/target/release/bundle/macos"
 BUILT_APP="$BUNDLE_DIR/花生桌面.app"
 TARGET_APP="/Applications/花生桌面.app"
 LEGACY_APP="/Applications/Personal Work Console.app"
+TRASHED_TARGET_APP="$HOME/.Trash/花生桌面.app"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 if [[ ! -d "$BUILT_APP" ]]; then
@@ -25,6 +26,10 @@ osascript -e 'tell application id "com.personalworkconsole.desktop" to quit' >/d
 if [[ -d "$LEGACY_APP" ]]; then
   "$LSREGISTER" -u "$LEGACY_APP" >/dev/null 2>&1 || true
   mv "$LEGACY_APP" "$HOME/.Trash/Personal Work Console $(date +%Y%m%d%H%M%S).app.disabled"
+fi
+
+if [[ -d "$TRASHED_TARGET_APP" ]]; then
+  "$LSREGISTER" -u "$TRASHED_TARGET_APP" >/dev/null 2>&1 || true
 fi
 
 while IFS= read -r -d '' stale_app; do
