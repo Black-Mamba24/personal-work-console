@@ -528,6 +528,13 @@ describe("WorkbenchPage", () => {
     expect(screen.getByLabelText("工作台")).toHaveTextContent("JSON 工具");
   });
 
+  it("空工作台引导文案包含 AI资讯", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+
+    expect(await screen.findByText("从插件库添加健康提醒、JSON 工具、二维码生成器或 AI资讯。"))
+      .toBeInTheDocument();
+  });
+
   it("插件库展示 AI资讯，未添加前不会挂载 AI资讯组件", async () => {
     aiNewsRenderMock.mockClear();
 

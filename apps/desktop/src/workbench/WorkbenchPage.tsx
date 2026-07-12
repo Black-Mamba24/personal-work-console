@@ -900,7 +900,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
           ) : visiblePlugins.length === 0 ? (
             <div className="workbench-empty">
               <h2>还没有工具在工作台上</h2>
-              <p>从插件库添加健康提醒、JSON 工具或二维码生成器。</p>
+              <p>从插件库添加健康提醒、JSON 工具、二维码生成器或 AI资讯。</p>
               <button className="primary-button" onClick={(event) => openDrawer(event.currentTarget)} type="button">
                 打开插件库
               </button>
