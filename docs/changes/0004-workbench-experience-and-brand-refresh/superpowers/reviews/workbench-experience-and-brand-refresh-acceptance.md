@@ -103,3 +103,52 @@
 4. **低：图标小尺寸。** 32px 下皇冠、轮廓和表情可辨识，但最终 Dock/Finder 观感仍应由用户在真实安装后确认。
 
 在上述阻塞解除前，不更新 Change 0004 为“已实现”，也不把当前需求参考链路声明为已经验收收口。
+
+---
+
+## 2026-07-12 验收修复增量记录
+
+- 验收日期：2026-07-12
+- 分支：`codex/0004-workbench-experience`
+- 本轮结论：7 个用户复验问题已完成代码修复、自动化验证和本地安装；Change 0004 仍等待用户在真实 `.app` 中复验二维码系统剪贴板图片、前台聚焦应用内提醒和通知图标刷新。
+
+### 本轮修复范围
+
+1. 二维码解码支持浏览器 paste 无图片时读取系统剪贴板图片；系统剪贴板也没有图片时，插件状态不变且不提示。
+2. 插件解锁图标继续使用打开锁样式；后续 icon 风格参考 [iconfont](https://www.iconfont.cn/)，但不复制第三方资产。
+3. 顶部“本地工作台 · macOS”副文案已移除。
+4. 应用版本提升到 `0.1.1`，本地安装后 `CFBundleIconFile=icon.icns`，用于刷新 macOS 通知图标元数据。
+5. 插件库移除“已隐藏/可恢复”可见状态；隐藏插件归入“可添加”，按钮文案统一为“添加”，内部仍走恢复逻辑以保留布局和配置。
+6. 健康提醒卡片标题栏不再展示“下一次 …”；插件内容区保留下一条提醒信息。新增提醒区域附近的重复分隔线已去掉一条。
+7. 前台聚焦应用时，原生调度器不发送系统通知，改为返回 `foregroundAlerts`，前端展示应用内健康提醒 Toast；最小化、隐藏或后台时仍走系统通知。
+
+### 自动化与构建
+
+当前环境没有系统 `npm`，因此使用本地 `node_modules/.bin` 和 Codex bundled Node 执行等价命令；所有命令均在当前 worktree 重新执行。
+
+1. 共享包测试：exit 0。
+   - `@pwc/plugin-contract`：1 个测试文件、3 项测试通过。
+   - `@pwc/storage`：1 个测试文件、9 项测试通过。
+   - `@pwc/workbench-core`：1 个测试文件、17 项测试通过。
+2. `apps/desktop` 全量测试：exit 0，10 个测试文件、100 项测试通过。
+3. `tsc --noEmit`（`apps/desktop`）：exit 0。
+4. `vite build`（`apps/desktop`）：exit 0，生成 `dist/`。
+5. `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`：exit 0，18 项 Rust 测试通过。
+6. `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`：exit 0。
+7. `tauri build --config '{"build":{"beforeBuildCommand":""}}'`：exit 0。跳过 beforeBuildCommand 的原因是当前 shell 无系统 `npm`，且第 3、4 步已完成等价前端构建验证。
+
+### 本地安装结果
+
+- 安装路径：`/Applications/花生桌面.app`
+- 安装命令：先退出旧应用，删除旧 `/Applications/花生桌面.app`，再用 `ditto` 复制 release bundle。
+- 元数据刷新：已执行 `lsregister -f /Applications/花生桌面.app` 和 `touch /Applications/花生桌面.app`。
+- `Info.plist` 验证：
+  - `CFBundleShortVersionString = 0.1.1`
+  - `CFBundleIconFile = icon.icns`
+- 启动验证：新版应用已从 `/Applications/花生桌面.app/Contents/MacOS/personal-work-console` 启动。
+
+### 待用户真实复验
+
+1. 二维码解码：从系统剪贴板直接 `Command+V` 粘贴二维码图片，应显示“剪贴板图片”并输出解码结果；剪贴板没有图片时不提示、不改内容。
+2. 健康提醒：应用窗口前台聚焦时到期，应显示应用内提醒 Toast；最小化或隐藏时仍应显示 macOS 系统通知。
+3. 通知图标：macOS 通知中的应用图标应刷新为最新花生图标。
