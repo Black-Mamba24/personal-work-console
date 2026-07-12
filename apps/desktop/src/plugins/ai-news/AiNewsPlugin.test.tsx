@@ -52,6 +52,22 @@ function hotPayload(count = 12) {
   };
 }
 
+function hotPayloadWithInvalidTimestamp() {
+  return {
+    items: [
+      {
+        id: "hot-invalid-date",
+        source: "AIHot",
+        title: "无效时间热点",
+        summary: "热点摘要",
+        permalink: "https://aihot.virxact.com/items/hot-invalid-date",
+        publishedAt: "not-a-date",
+        sourceCount: 1,
+      },
+    ],
+  };
+}
+
 function transport(): AiHotTransport {
   return {
     fetchSelectedItems: vi.fn(async () => dailyPayload()),
@@ -161,6 +177,57 @@ describe("AiNewsPlugin", () => {
 
     expect(await screen.findByText("刷新失败，已保留上次结果")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "今日高分" })).toBeInTheDocument();
+  });
+
+  it("有缓存时刷新显示刷新状态并保留旧结果", async () => {
+    let resolveDailyRefresh!: (result: ReturnType<typeof dailyPayload>) => void;
+    const mockedTransport: AiHotTransport = {
+      fetchSelectedItems: vi
+        .fn()
+        .mockResolvedValueOnce(dailyPayload())
+        .mockImplementationOnce(
+          () => new Promise((resolve) => {
+            resolveDailyRefresh = resolve;
+          }),
+        ),
+      fetchHotTopics: vi.fn(async () => hotPayload()),
+    };
+
+    render(
+      <AiNewsPlugin
+        now={() => new Date("2026-07-12T02:30:00.000Z")}
+        transport={mockedTransport}
+      />,
+    );
+
+    await screen.findByRole("link", { name: "今日高分" });
+    await userEvent.click(screen.getByRole("button", { name: "刷新AI资讯" }));
+
+    expect(screen.getByText("正在刷新 AI资讯...")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "今日高分" })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveDailyRefresh(dailyPayload());
+    });
+  });
+
+  it("热点资讯的无效时间不阻塞热点渲染", async () => {
+    const mockedTransport: AiHotTransport = {
+      fetchSelectedItems: vi.fn(async () => dailyPayload()),
+      fetchHotTopics: vi.fn(async () => hotPayloadWithInvalidTimestamp()),
+    };
+
+    render(
+      <AiNewsPlugin
+        now={() => new Date("2026-07-12T02:30:00.000Z")}
+        transport={mockedTransport}
+      />,
+    );
+
+    await screen.findByRole("link", { name: "今日高分" });
+    await userEvent.click(screen.getByRole("button", { name: "热点资讯" }));
+
+    expect(screen.getByRole("link", { name: "无效时间热点" })).toBeInTheDocument();
   });
 
   it("热点资讯超过 10 条时支持上一页和下一页", async () => {

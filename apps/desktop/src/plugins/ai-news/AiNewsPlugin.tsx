@@ -49,13 +49,18 @@ function formatShanghaiTime(value: string | null): string {
     return "";
   }
 
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
   return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(value));
+  }).format(date);
 }
 
 function StateText<T>({ state }: { state: RemoteState<T> }) {
@@ -67,6 +72,9 @@ function StateText<T>({ state }: { state: RemoteState<T> }) {
   }
   if (state.status === "stale") {
     return <p className="ai-news__state ai-news__state--error">刷新失败，已保留上次结果</p>;
+  }
+  if (state.refreshing) {
+    return <p className="ai-news__state">正在刷新 AI资讯...</p>;
   }
   return null;
 }
