@@ -170,6 +170,18 @@ describe("WorkbenchPage", () => {
     expect(screen.queryByText("Personal Work Console")).not.toBeInTheDocument();
   });
 
+  it("不再展示顶部副文案和健康卡片标题栏下一条提醒", async () => {
+    render(
+      <WorkbenchPage
+        platform={bridge({ loadAppState: vi.fn(async () => stateWithIntervalReminder()) })}
+      />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "花生桌面" })).toBeInTheDocument();
+    expect(screen.queryByText("本地工作台 · macOS")).not.toBeInTheDocument();
+    expect(screen.queryByText(/下一次 .* · 站起来/)).not.toBeInTheDocument();
+  });
+
   it("状态加载失败时展示错误且允许重试", async () => {
     const loadAppState = vi
       .fn()
@@ -268,6 +280,7 @@ describe("WorkbenchPage", () => {
           rules: [runtimeRule],
           notificationsSentDelta: 1,
           notificationFailuresDelta: 0,
+          foregroundAlerts: [],
           runtimeError: null,
         })
         .mockResolvedValue({
@@ -275,6 +288,7 @@ describe("WorkbenchPage", () => {
           rules: [runtimeRule],
           notificationsSentDelta: 0,
           notificationFailuresDelta: 0,
+          foregroundAlerts: [],
           runtimeError: null,
         });
       const saveAppState = vi.fn(async () => undefined);
@@ -308,6 +322,7 @@ describe("WorkbenchPage", () => {
       rules: [{ ...initialState.healthReminderRules[0], title: "旧标题" }],
       notificationsSentDelta: 0,
       notificationFailuresDelta: 0,
+      foregroundAlerts: [],
       runtimeError: null,
     }));
 
@@ -395,8 +410,55 @@ describe("WorkbenchPage", () => {
       rules: [],
       notificationsSentDelta: 0,
       notificationFailuresDelta: 0,
+      foregroundAlerts: [],
       runtimeError: null,
     });
+  });
+
+  it("原生前台提醒事件显示应用内提醒", async () => {
+    const initialState = stateWithIntervalReminder();
+    const syncHealthReminderRules = vi.fn<PlatformBridge["syncHealthReminderRules"]>(
+      async () => undefined,
+    );
+    const takeHealthReminderRuntimeSnapshot = vi.fn(async () => ({
+      version: 1,
+      rules: initialState.healthReminderRules,
+      notificationsSentDelta: 1,
+      notificationFailuresDelta: 0,
+      foregroundAlerts: [{
+        ruleId: "rule-1",
+        title: "站起来",
+        message: "喝水走动",
+        triggeredAt: "2026-07-11T10:00:00.000Z",
+      }],
+      runtimeError: null,
+    }));
+
+    render(<WorkbenchPage platform={bridge({
+      loadAppState: vi.fn(async () => initialState),
+      syncHealthReminderRules,
+      takeHealthReminderRuntimeSnapshot,
+    })} />);
+
+    await waitFor(() => expect(syncHealthReminderRules).toHaveBeenCalled());
+    fireEvent(document, new Event("visibilitychange"));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("站起来");
+    expect(screen.getByRole("status")).toHaveTextContent("喝水走动");
+  });
+
+  it("同步窗口前台可见状态到原生调度器", async () => {
+    const syncHealthReminderWindowState = vi.fn(async () => undefined);
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+    render(<WorkbenchPage platform={bridge({ syncHealthReminderWindowState })} />);
+
+    await waitFor(() => expect(syncHealthReminderWindowState).toHaveBeenCalledWith(true));
+
+    hasFocus.mockReturnValue(false);
+    fireEvent(window, new Event("blur"));
+
+    await waitFor(() => expect(syncHealthReminderWindowState).toHaveBeenCalledWith(false));
   });
 
   it("原生快照读取失败时显示可见错误", async () => {
@@ -604,7 +666,7 @@ describe("WorkbenchPage", () => {
     await userEvent.click(within(screen.getByRole("banner")).getByRole("button", {
       name: "打开插件库",
     }));
-    await userEvent.click(screen.getByRole("button", { name: "恢复 JSON 工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
 
     expect(screen.getByRole("button", { name: "解锁 JSON 工具" })).not.toHaveClass(
       "icon-button--lock-feedback",
@@ -762,9 +824,9 @@ describe("WorkbenchPage", () => {
     expect(screen.queryByText("已移除插件")).not.toBeInTheDocument();
 
     await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "打开插件库" }));
-    expect(screen.getByRole("button", { name: "恢复 JSON 工具" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加 JSON 工具" })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "恢复 JSON 工具" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
 
     expect(saveAppState).toHaveBeenCalledTimes(3);
     expect(screen.getByLabelText("工作台")).toHaveTextContent("JSON 工具");

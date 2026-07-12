@@ -728,7 +728,6 @@ code {
 
 .health-reminder__toolbar {
   padding-bottom: 10px;
-  border-bottom: 1px solid #eef1ec;
   color: #4b514d;
   font-size: 12px;
   line-height: 16px;
@@ -1071,6 +1070,21 @@ code {
   box-shadow: 0 18px 40px rgba(35, 39, 37, 0.12);
   font-size: 13px;
   line-height: 20px;
+}
+
+.health-foreground-toast {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.health-foreground-toast strong {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.health-foreground-toast span {
+  color: #4b514d;
 }
 
 @media (max-width: 1100px) {

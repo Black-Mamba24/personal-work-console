@@ -19,7 +19,11 @@ import {
   setPluginLayoutLocked,
   updateLayout,
 } from "@pwc/workbench-core";
-import type { HealthReminderRuntimeSnapshot, PlatformBridge } from "../app/platform";
+import type {
+  HealthReminderForegroundAlert,
+  HealthReminderRuntimeSnapshot,
+  PlatformBridge,
+} from "../app/platform";
 import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
 import {
   rescheduleMissedRules,
@@ -48,7 +52,7 @@ type GridLayoutItem = {
 type ResizeHandleAxis = "s" | "w" | "e" | "n" | "sw" | "nw" | "se" | "ne";
 
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
-const HEALTH_RUNTIME_POLL_MS = 5_000;
+const HEALTH_RUNTIME_POLL_MS = 1_000;
 const toolbarStyle = { position: "sticky", top: "24px", zIndex: 8 } as const;
 
 function createFallbackLayout(instance: PluginInstance): LayoutItem {
@@ -117,42 +121,14 @@ function createPluginSummary(pluginId: PluginId) {
   };
 }
 
-function formatHealthSummaryTime(nextTriggerAt: string | null): string {
-  if (!nextTriggerAt) {
-    return "暂无提醒";
-  }
-
-  const date = new Date(nextTriggerAt);
-  if (Number.isNaN(date.getTime())) {
-    return "暂无提醒";
-  }
-
-  return new Intl.DateTimeFormat("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
-
 function createHealthPluginSummary(state: AppState, instanceId: string) {
   const rules = state.healthReminderRules.filter((rule) => rule.pluginInstanceId === instanceId);
   const enabledRules = rules.filter((rule) => rule.enabled);
-  const nextRule =
-    enabledRules
-      .filter((rule) => rule.nextTriggerAt)
-      .sort((left, right) => {
-        return new Date(left.nextTriggerAt ?? 0).getTime() - new Date(right.nextTriggerAt ?? 0).getTime();
-      })[0] ?? null;
 
-  if (!nextRule) {
-    return {
-      title: enabledRules.length > 0 ? "等待下一次计算" : "还没有启用提醒",
-      subtitle: `${enabledRules.length} 条已启用`,
-    };
-  }
+  const title = enabledRules.length > 0 ? `${enabledRules.length} 条已启用` : "还没有启用提醒";
 
   return {
-    title: `下一次 ${formatHealthSummaryTime(nextRule.nextTriggerAt)} · ${nextRule.title}`,
+    title,
     subtitle: `${enabledRules.length} 条已启用`,
   };
 }
@@ -165,6 +141,8 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [healthNotificationError, setHealthNotificationError] = useState<string | null>(null);
+  const [healthForegroundAlert, setHealthForegroundAlert] =
+    useState<HealthReminderForegroundAlert | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
   const [lockFeedbackInstanceId, setLockFeedbackInstanceId] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -229,6 +207,27 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   useEffect(() => {
     appStateRef.current = appState;
   }, [appState]);
+
+  useEffect(() => {
+    function isForegroundVisible() {
+      return document.visibilityState === "visible" && document.hasFocus();
+    }
+
+    function syncForegroundVisible() {
+      void platform.syncHealthReminderWindowState(isForegroundVisible()).catch(() => undefined);
+    }
+
+    syncForegroundVisible();
+    document.addEventListener("visibilitychange", syncForegroundVisible);
+    window.addEventListener("focus", syncForegroundVisible);
+    window.addEventListener("blur", syncForegroundVisible);
+
+    return () => {
+      document.removeEventListener("visibilitychange", syncForegroundVisible);
+      window.removeEventListener("focus", syncForegroundVisible);
+      window.removeEventListener("blur", syncForegroundVisible);
+    };
+  }, [platform]);
 
   useEffect(() => {
     const workbenchElement = workbenchRef.current;
@@ -371,6 +370,20 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       window.clearTimeout(timer);
     };
   }, [toastMessage]);
+
+  useEffect(() => {
+    if (!healthForegroundAlert) {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      setHealthForegroundAlert(null);
+    }, 4500);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [healthForegroundAlert]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -566,6 +579,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
     if (nextState !== currentState) {
       persistState(nextState);
+    }
+
+    if (snapshot.foregroundAlerts.length > 0) {
+      setHealthForegroundAlert(snapshot.foregroundAlerts[snapshot.foregroundAlerts.length - 1]);
     }
 
     setHealthNotificationError(snapshot.runtimeError);
@@ -781,7 +798,6 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         <header className="toolbar" style={toolbarStyle}>
           <div className="toolbar__brand">
             <h1>花生桌面</h1>
-            <p>本地工作台 · macOS</p>
           </div>
 
           <div className="toolbar__actions">
@@ -871,6 +887,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                   instance.pluginId === "health-reminder" && appState
                     ? createHealthPluginSummary(appState, instance.instanceId)
                     : null;
+                const summaryLine =
+                  instance.pluginId === "health-reminder"
+                    ? healthSummary?.title
+                    : standardSummary.lines[0];
 
                 return (
                   <article
@@ -897,11 +917,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                       >
                         <div>
                           <h2>{instance.title}</h2>
-                          <p>
-                            {instance.pluginId === "health-reminder"
-                              ? healthSummary?.title ?? "还没有启用提醒"
-                              : standardSummary.lines[0]}
-                          </p>
+                          {summaryLine ? <p>{summaryLine}</p> : null}
                         </div>
                       </div>
                       <div className="plugin-card__actions plugin-card__header-actions">
@@ -1002,6 +1018,13 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       {toastMessage ? (
         <div aria-live="polite" className="toast" role="status">
           {toastMessage}
+        </div>
+      ) : null}
+
+      {healthForegroundAlert ? (
+        <div aria-live="polite" className="toast health-foreground-toast" role="status">
+          <strong>{healthForegroundAlert.title}</strong>
+          <span>{healthForegroundAlert.message}</span>
         </div>
       ) : null}
     </main>
