@@ -439,7 +439,7 @@ describe("WorkbenchPage", () => {
       foregroundAlerts: [{
         ruleId: "rule-1",
         title: "2",
-        message: "2",
+        message: "3",
         triggeredAt: "2026-07-11T10:00:00.000Z",
       }],
       runtimeError: null,
@@ -456,7 +456,8 @@ describe("WorkbenchPage", () => {
 
     const reminder = await screen.findByRole("status");
     expect(reminder).toHaveTextContent("健康提醒");
-    expect(reminder).toHaveTextContent("2");
+    expect(within(reminder).getByText("2")).toBeInTheDocument();
+    expect(within(reminder).getByText("3")).toBeInTheDocument();
     expect(reminder).toHaveClass("health-foreground-toast");
     expect(appCss).toContain("width: clamp(280px, 28vw, 360px)");
     expect(appCss).toContain("max-width: calc(100vw - 48px)");
