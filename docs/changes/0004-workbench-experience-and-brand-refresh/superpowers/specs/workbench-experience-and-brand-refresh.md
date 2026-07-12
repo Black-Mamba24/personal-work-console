@@ -643,3 +643,74 @@ touch /Applications/花生桌面.app
 - 2026-07-12 验收修复增量已获用户确认；后续实现必须严格采用第 12 节批准边界。
 - 实施完成后必须在 `../reviews/` 记录自动化、构建、真实 `.app` 验收和剩余风险。
 - 收口时同步当前 change README、`docs/README.md` 的需求参考链路以及根 `AGENTS.md` 的当前增量 PRD 和 spec 路由。
+
+## 18. 2026-07-12 第二轮验收修复技术规格
+
+### 18.1 问题与证据
+
+- 二维码入口仍写“拖入”，但拖入未通过真实 `.app` 验收；本轮只删除该承诺。
+- 前台提醒 DOM 已包含标题和文案，截图中的两个“2”就是测试规则内容。故障来自 `.toast` 没有宽度约束，而不是调度器重复触发。
+- 源码 `apps/desktop/src-tauri/icons/icon.icns` 与 `/Applications/花生桌面.app/Contents/Resources/icon.icns` 的 SHA-256 一致；旧通知图标来自 macOS 对不变 bundle identifier 与不变图标资源名的缓存。
+- 当前粘贴逻辑只在 `clipboardData.items` 没有图片项时调用 `PlatformBridge.readClipboardImage()`；macOS 常见 TIFF 图片项会先进入只接受 PNG/JPEG 的文件路径并失败。
+
+### 18.2 范围与非目标
+
+范围：二维码入口文案、解码区域焦点、粘贴数据源优先级、前台 Toast 视觉约束、版本化 bundle 图标资源和版本 `0.1.2`。
+
+非目标：不新增拖拽验收，不更换 bundle identifier，不清空用户数据或通知权限，不新增剪贴板依赖，不修改 Rust 提醒调度语义，不增加通知队列、动画或历史记录。
+
+### 18.3 二维码粘贴数据流
+
+解码模式的上传区域使用 `tabIndex={0}`，使用户点击非交互区域后可以把焦点留在插件内；按钮和隐藏 file input 保持原行为。粘贴事件继续在插件根元素统一接收冒泡事件，不增加全局监听器。
+
+粘贴事件按以下顺序处理：
+
+1. 非解码模式立即返回。
+2. 调用 `platform.readClipboardImage()`。
+3. 返回 RGBA 数据时，构造 `ImageData`、生成预览并调用现有 `finishDecode`，来源名固定为“剪贴板图片”；浏览器文件项不再重复处理。
+4. 系统剪贴板返回 `null` 时，从 `clipboardData.items` 中查找 PNG/JPEG 图片文件并调用现有 `processDecodeFile`。
+5. 只有确认存在可处理图片时才阻止默认粘贴；系统和浏览器路径都无图片时不改预览、结果、错误或 pending 状态。
+
+浏览器事件中的 `image/tiff` 或其他非 PNG/JPEG 图片项不能直接进入 `processDecodeFile`，避免错误提示抢先阻断系统剪贴板路径。`PlatformBridge` 接口保持不变，不新增第二套原生命令。
+
+### 18.4 前台提醒 Toast
+
+保留单条 `healthForegroundAlert` 状态和 4.5 秒自动清除逻辑。DOM 调整为三层信息：上下文“健康提醒”、规则标题、提醒文案。CSS 要求：
+
+- 宽度使用 `clamp(280px, 28vw, 360px)`，同时设置 `max-width: calc(100vw - 48px)`。
+- 文本允许换行并使用 `overflow-wrap: anywhere`，短内容不收缩为窄条，长内容不撑出窗口。
+- 继续复用 `.toast` 的 fixed 右上定位、层级、背景和阴影，不新增动画库。
+
+### 18.5 版本化 bundle 图标
+
+在 `apps/desktop/src-tauri/Info.plist` 合并覆盖：
+
+```xml
+<key>CFBundleIconFile</key>
+<string>peanut-desktop-v2.icns</string>
+```
+
+`tauri.conf.json`：
+
+- `version` 更新为 `0.1.2`。
+- `bundle.resources` 将 `icons/icon.icns` 额外复制为 `peanut-desktop-v2.icns`。
+- `bundle.macOS.infoPlist` 指向 `Info.plist`。
+- `identifier` 保持 `com.personalworkconsole.desktop`。
+
+同步 `apps/desktop/package.json` 与 `package-lock.json` 中桌面应用版本为 `0.1.2`。构建产物必须同时满足：`CFBundleIconFile=peanut-desktop-v2.icns`、对应资源存在且哈希与源码 `icon.icns` 一致、bundle identifier 未改变。
+
+### 18.6 测试与验收
+
+- 二维码测试先覆盖 `image/tiff` 浏览器项存在时仍调用系统剪贴板并成功解码，再实现数据源优先级。
+- 二维码测试覆盖上传区获得焦点、入口文案不含“拖入”、系统无图片时回退浏览器 PNG 文件、两条路径都无图片时状态不变。
+- 工作台测试覆盖“健康提醒”上下文、标题和文案；CSS 静态断言或构建产物检查覆盖稳定宽度规则。
+- 配置检查覆盖版本、identifier、Info.plist 覆盖项和版本化资源映射。
+- 完整前端测试、workspace 包测试、TypeScript `--noEmit`、Vite build、Rust 测试、`cargo check` 和 Tauri app build 必须全部通过。
+- 覆盖安装 `/Applications/花生桌面.app`，执行 LaunchServices 注册并启动；最终二维码真实系统剪贴板图片、前台 Toast 和后台通知图标由用户验收。
+
+### 18.7 自审结论
+
+- 无 `TBD`、`TODO` 或待实施者自行选择的业务分支。
+- 与第 12 节一致：系统剪贴板无图片仍保持静默；前台应用内提醒与后台系统通知仍互斥。
+- 未扩大到拖拽修复、通知架构重写或 bundle identifier 迁移。
+- 预计改动仅覆盖当前问题直接涉及的插件、工作台样式、bundle 配置、版本文件和验收文档。

@@ -2821,8 +2821,190 @@ git commit -m "docs: record 0004 acceptance fixes"
 
 ---
 
+### Task 11: 第二轮真实验收修复
+
+**Files:**
+- Modify: `apps/desktop/src/plugins/qr/QrCodePlugin.tsx`
+- Modify: `apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.tsx`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
+- Modify: `apps/desktop/src/app/app.css`
+- Create: `apps/desktop/src-tauri/Info.plist`
+- Modify: `apps/desktop/src-tauri/tauri.conf.json`
+- Modify: `apps/desktop/package.json`
+- Modify: `package-lock.json`
+- Modify: `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`
+
+**Interfaces:**
+- Consumes: `PlatformBridge.readClipboardImage(): Promise<ClipboardImageData | null>`。
+- Produces: 系统剪贴板优先、浏览器 PNG/JPEG 文件兜底的粘贴顺序。
+- Produces: `CFBundleIconFile=peanut-desktop-v2.icns`，同时保持 `CFBundleIdentifier=com.personalworkconsole.desktop`。
+
+- [ ] **Step 1: 写二维码第二轮失败测试并确认 RED**
+
+在 `QrCodePlugin.test.tsx` 增加：
+
+```ts
+it("macOS TIFF paste 优先读取系统剪贴板图片", async () => {
+  const readClipboardImage = vi.fn(async () => ({
+    rgba: new Uint8Array(120 * 120 * 4),
+    width: 120,
+    height: 120,
+  }));
+  decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "native-result" });
+  render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+  await userEvent.click(screen.getByRole("button", { name: "解码" }));
+
+  fireEvent.paste(screen.getByTestId("qr-plugin"), {
+    clipboardData: {
+      items: [{
+        kind: "file",
+        type: "image/tiff",
+        getAsFile: () => new File(["tiff"], "clipboard.tiff", { type: "image/tiff" }),
+      }],
+    },
+  });
+
+  expect(await screen.findByDisplayValue("native-result")).toBeInTheDocument();
+  expect(screen.queryByText("请选择 PNG 或 JPEG 图片。")).not.toBeInTheDocument();
+});
+
+it("解码入口不承诺拖入且上传区域可聚焦", async () => {
+  render(<QrCodePlugin platform={bridge()} />);
+  await userEvent.click(screen.getByRole("button", { name: "解码" }));
+  expect(screen.getByText("粘贴或选择 PNG/JPEG 图片")).toBeInTheDocument();
+  expect(screen.queryByText(/拖入/)).not.toBeInTheDocument();
+  expect(screen.getByLabelText("二维码图片粘贴区域")).toHaveAttribute("tabindex", "0");
+});
+```
+
+Run:
+
+```bash
+node node_modules/vitest/vitest.mjs run --root apps/desktop src/plugins/qr/QrCodePlugin.test.tsx
+```
+
+Expected: FAIL；TIFF 路径显示文件类型错误，上传区缺少焦点语义，旧文案仍包含“拖入”。
+
+- [ ] **Step 2: 实现最小二维码修复并确认 GREEN**
+
+在 `QrCodePlugin.tsx`：
+
+- 把 `processClipboardImageFallback` 改为返回 `Promise<boolean>`，成功处理图片返回 `true`，无图片返回 `false`。
+- `handlePaste` 先 await 系统剪贴板；返回 `false` 后只接受浏览器 PNG/JPEG 文件项。
+- 上传容器增加 `aria-label="二维码图片粘贴区域"`、`tabIndex={0}`，使点击非交互区域后焦点留在插件内。
+- 文案改为“粘贴或选择 PNG/JPEG 图片”。
+
+Run:
+
+```bash
+node node_modules/vitest/vitest.mjs run --root apps/desktop src/plugins/qr/QrCodePlugin.test.tsx
+```
+
+Expected: PASS。
+
+Commit:
+
+```bash
+git add apps/desktop/src/plugins/qr/QrCodePlugin.tsx apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx
+git commit -m "fix: read macOS QR images from system clipboard"
+```
+
+- [ ] **Step 3: 写前台提醒失败测试并确认 RED**
+
+扩展 `WorkbenchPage.test.tsx` 的前台提醒用例：
+
+```ts
+const status = await screen.findByRole("status");
+expect(status).toHaveTextContent("健康提醒");
+expect(status).toHaveTextContent("2");
+expect(status).toHaveClass("health-foreground-toast");
+```
+
+增加 CSS 文本检查，要求 `.health-foreground-toast` 含 `width: clamp(280px, 28vw, 360px)` 与窗口最大宽度。
+
+Run:
+
+```bash
+node node_modules/vitest/vitest.mjs run --root apps/desktop src/workbench/WorkbenchPage.test.tsx
+```
+
+Expected: FAIL；当前 Toast 没有“健康提醒”上下文和宽度约束。
+
+- [ ] **Step 4: 实现稳定宽度 Toast 并确认 GREEN**
+
+在 `WorkbenchPage.tsx` 的前台提醒中加入 `<span className="health-foreground-toast__context">健康提醒</span>`，保留标题和文案。
+
+在 `app.css` 增加：
+
+```css
+.health-foreground-toast {
+  width: clamp(280px, 28vw, 360px);
+  max-width: calc(100vw - 48px);
+  overflow-wrap: anywhere;
+}
+```
+
+为 context、标题和文案设置现有字号层级，不新增动画。
+
+Run:
+
+```bash
+node node_modules/vitest/vitest.mjs run --root apps/desktop src/workbench/WorkbenchPage.test.tsx
+```
+
+Expected: PASS。
+
+Commit:
+
+```bash
+git add apps/desktop/src/workbench/WorkbenchPage.tsx apps/desktop/src/workbench/WorkbenchPage.test.tsx apps/desktop/src/app/app.css
+git commit -m "fix: stabilize foreground reminder toast"
+```
+
+- [ ] **Step 5: 写 bundle 配置并构建验证版本化图标**
+
+创建 `apps/desktop/src-tauri/Info.plist`，只覆盖 `CFBundleIconFile` 为 `peanut-desktop-v2.icns`。把 Tauri 和桌面包版本更新为 `0.1.2`，在 `bundle.resources` 映射 `icons/icon.icns` 到 `peanut-desktop-v2.icns`，在 `bundle.macOS.infoPlist` 指向 `Info.plist`。
+
+Run:
+
+```bash
+node node_modules/typescript/bin/tsc -p apps/desktop/tsconfig.json --noEmit
+node node_modules/vite/bin/vite.js build --config apps/desktop/vite.config.ts
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+node node_modules/@tauri-apps/cli/tauri.js build --config '{"build":{"beforeBuildCommand":""}}'
+/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app/Contents/Info.plist
+/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app/Contents/Info.plist
+shasum -a 256 apps/desktop/src-tauri/icons/icon.icns apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app/Contents/Resources/peanut-desktop-v2.icns
+```
+
+Expected: 构建 exit 0；图标文件名为 `peanut-desktop-v2.icns`，identifier 未改变，两个哈希一致。
+
+Commit:
+
+```bash
+git add apps/desktop/src-tauri/Info.plist apps/desktop/src-tauri/tauri.conf.json apps/desktop/package.json package-lock.json
+git commit -m "fix: version macOS notification icon resource"
+```
+
+- [ ] **Step 6: 全量验证、安装和记录**
+
+运行完整前端与三个 workspace 包测试，确认测试数量与零失败；重新构建 `.app`。退出当前应用后删除旧安装目录，再用 `ditto` 安装，清除 quarantine、重新注册 LaunchServices、`touch` 并启动。
+
+验收记录追加第二轮根因、命令结果、最终 plist、资源哈希与仍需用户目视确认的三项真实行为。
+
+Commit:
+
+```bash
+git add docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md
+git commit -m "docs: record second 0004 acceptance fixes"
+```
+
+---
+
 ## 执行顺序与检查点
 
-历史执行已完成 Task 1–6、Task 7A、Task 8 和 Task 7B.1–7B.5，并在 Task 9 留下部分验收记录。当前从 Task 10 开始，严格按 `Task 10 → Task 9` 执行；不得重新实现已完成任务。Task 9 只在 Task 10 的三项用户复验点（二维码真实系统剪贴板图片、前台聚焦应用内提醒、通知图标刷新）以及既有真实生命周期矩阵全部通过后收口 Change 0004。
+历史执行已完成 Task 1–6、Task 7A、Task 8、Task 7B.1–7B.5 和第一轮 Task 10，并在 Task 9 留下部分验收记录。当前只执行 Task 11；不得重新实现已完成任务。Task 9 只在 Task 11 的二维码真实系统剪贴板图片、前台聚焦应用内提醒、通知图标刷新以及既有真实生命周期矩阵全部通过后收口 Change 0004。
 
 每个任务提交后先做该任务的 spec 一致性审查，再进入下一任务。Task 7A 的“计时器暂停”停止条件已经触发并完成 spec 修订与用户批准；后续如果实现需要 Rust 接管完整 `AppState`、新增第二状态文件或安排退出后通知，视为新的范围变化，必须再次停止并重新评审。
