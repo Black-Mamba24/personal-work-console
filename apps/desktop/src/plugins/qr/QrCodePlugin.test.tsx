@@ -217,7 +217,11 @@ describe("QrCodePlugin", () => {
 
     expect(screen.getByText("粘贴或选择 PNG/JPEG 图片")).toBeInTheDocument();
     expect(screen.queryByText(/拖入/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("二维码图片粘贴区域")).toHaveAttribute("tabindex", "0");
+    const pasteArea = screen.getByLabelText("二维码图片粘贴区域");
+    expect(pasteArea).toHaveAttribute("tabindex", "0");
+
+    await userEvent.click(screen.getByText("粘贴或选择 PNG/JPEG 图片"));
+    expect(pasteArea).toHaveFocus();
   });
 
   it("系统剪贴板也没有图片时保持当前解码结果不变", async () => {
