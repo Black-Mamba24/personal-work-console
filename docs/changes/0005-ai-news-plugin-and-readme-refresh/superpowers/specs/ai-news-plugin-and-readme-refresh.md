@@ -3,7 +3,7 @@
 ## 1. 文档状态
 
 - Change ID：`0005-ai-news-plugin-and-readme-refresh`
-- 状态：已批准，实施计划中
+- 状态：已批准；已完成实施验收
 - 日期：2026-07-12
 - 产品参考：[Change 0005 增量产品需求](../../prd/iteration-prd.md)
 
@@ -44,7 +44,7 @@
 ## 4. 非目标
 
 - 不新增前端运行时依赖、状态管理库、数据库或 RSS 解析器。
-- 不新增通用 HTTP 代理或通用请求客户端封装；AIHot 因 `User-Agent` 与 CORS 限制，允许在 Tauri 侧增加仅覆盖两个 AIHot 公开端点的最小 HTTP 命令，并只为该命令补充必要 Rust HTTP 客户端依赖。
+- 不新增通用 HTTP 代理、通用请求客户端封装或通用外链打开能力；AIHot 因 `User-Agent` 与 CORS 限制，允许在 Tauri 侧增加仅覆盖两个 AIHot 公开端点的最小 HTTP 命令，并只为该命令补充必要 Rust HTTP 客户端依赖；标题跳转只允许通过受 AIHot host 白名单限制的打开命令。
 - 不新增账号、云同步、AI API Key、大模型调用、插件市场或远程插件包。
 - 不持久化 AIHot 数据，不设计离线缓存、历史归档或数据迁移。
 - 不在应用退出后刷新资讯，不引入系统级后台任务。
@@ -59,7 +59,7 @@
 - `@pwc/plugin-contract`：登记新的内置插件 ID、manifest 和布局约束。
 - `@pwc/workbench-core`：如现有新增插件逻辑已基于 manifest 工作，则不为 `AI资讯` 增加特殊分支。
 - `apps/desktop`：新增 AI资讯 React 插件组件、AIHot 请求函数、运行期缓存和刷新计时器。
-- `apps/desktop/src-tauri`：新增两个固定 AIHot 请求命令，负责设置 `User-Agent` 并绕开前端跨源限制；不得扩展成通用 HTTP 代理。
+- `apps/desktop/src-tauri`：新增两个固定 AIHot 请求命令，负责设置 `User-Agent` 并绕开前端跨源限制；新增一个受 AIHot host 白名单限制的外链打开命令；不得扩展成通用 HTTP 代理或通用外链打开器。
 - 根 `README.md`：只更新开发文档，不作为运行时依赖。
 
 本次不引入新的跨层抽象。AIHot 解码、分组、分页和高亮逻辑放在 `apps/desktop/src/plugins/ai-news/` 内部，保持与插件 UI 接近；只有两个固定端点的网络传输放到 Tauri 命令层；只有插件注册所需的 ID 和 manifest 进入 `plugin-contract`。
@@ -102,12 +102,18 @@ pwc-ai-news/0.1 (+https://aihot.virxact.com/)
 
 不得伪装成浏览器 UA，也不得让前端使用浏览器 `fetch` 直连 AIHot。原因是浏览器/WebView 不能可靠设置 `User-Agent`，且 AIHot API 响应不提供前端跨源调用所需的 CORS 许可。
 
-Tauri 命令只允许覆盖本插件需要的两个固定接口：
+Tauri 网络获取命令只允许覆盖本插件需要的两个固定 API 接口：
 
 - `fetch_aihot_selected_items(since: String, take: u16) -> Result<String, String>`
 - `fetch_aihot_hot_topics() -> Result<String, String>`
 
 前端 `aiHotClient` 负责调用上述命令、解析 JSON 并解码为本地模型。
+
+标题打开 AIHot 站内链接时，可以额外使用一个非网络获取命令：
+
+- `open_aihot_url(url: String) -> Result<(), String>`
+
+该命令只能打开 `https://aihot.virxact.com/` host 的 URL；其他 scheme、host 或无法解析的 URL 必须拒绝。它只负责受限外部打开，不得扩展为通用浏览器打开能力。
 
 ### 7.2 每日资讯请求
 
@@ -253,7 +259,7 @@ Tab 文案固定为：
 - `summary`
 - 北京时间
 
-标题是链接，打开 AIHot `permalink`。不提供原文 `url` 独立按钮。
+标题是链接，打开 AIHot `permalink`。桌面端通过受白名单限制的 `open_aihot_url` 打开该链接；打开失败时显示简短错误状态。不提供原文 `url` 独立按钮。
 
 ### 10.3 热点资讯展示
 
@@ -265,7 +271,7 @@ Tab 文案固定为：
 - 北京时间，仅 `publishedAt` 存在时展示
 - `sourceCount`
 
-标题是链接，打开 AIHot `permalink`。
+标题是链接，打开 AIHot `permalink`。桌面端通过受白名单限制的 `open_aihot_url` 打开该链接；打开失败时显示简短错误状态。
 
 ### 10.4 热点分页
 
@@ -336,7 +342,7 @@ Tab 文案固定为：
 - `apps/desktop/src/plugins/ai-news/AiNewsPlugin.test.tsx`
 - `apps/desktop/src/app/app.css`
 
-### 12.4 Tauri 请求命令
+### 12.4 Tauri 命令
 
 - `apps/desktop/src-tauri/src/lib.rs`
 - `apps/desktop/src-tauri/Cargo.toml`
@@ -361,9 +367,10 @@ Tab 文案固定为：
   - 缺少 `items` 时返回失败。
   - 缺少必要字段的单条数据被跳过。
   - 非 2xx 响应返回失败。
-- Tauri 请求命令：
+- Tauri 命令：
   - 构造请求时带正确 `User-Agent`。
-  - 只暴露 `selected items` 和 `hot topics` 两个固定命令。
+  - 网络获取只暴露 `selected items` 和 `hot topics` 两个固定命令。
+  - 外链打开只暴露 `open_aihot_url`，并拒绝非 `https://aihot.virxact.com/` host。
 - 日期与高亮：
   - 北京时间今天/昨天分组正确。
   - 只加粗 `score` TOP2。
@@ -407,5 +414,5 @@ npm run build
 - 是否用设备本地时区替代 `Asia/Shanghai`？如果是，违反产品口径。
 - 是否用 `url` 作为默认跳转而不是 `permalink`？如果是，违反产品口径。
 - 是否把应用退出后刷新当成需求？如果是，违反已确认边界。
-- 是否把 Tauri 请求命令扩展成了通用 HTTP 代理？如果是，违反范围。
+- 是否把 Tauri 请求命令扩展成了通用 HTTP 代理，或把外链打开命令扩展成通用打开器？如果是，违反范围。
 - 是否让前端浏览器 `fetch` 直连 AIHot？如果是，无法满足 `User-Agent` 与 CORS 边界。

@@ -2,7 +2,7 @@
 
 ## 1. 文档状态与定位
 
-- 状态：产品需求已通过脑暴确认，待 spec 书面审阅
+- 状态：已确认；spec 已批准并完成实施验收
 - 日期：2026-07-12
 - 父迭代：[Change 0004：工作台体验与品牌更新](../../0004-workbench-experience-and-brand-refresh/README.md)
 - 需求基线：Change 0003 全量产品需求基线 + Change 0004 增量产品需求

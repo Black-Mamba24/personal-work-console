@@ -579,6 +579,7 @@ describe("WorkbenchPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
 
     expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
+    const renderCountAfterAdd = aiNewsRenderMock.mock.calls.length;
 
     await userEvent.click(screen.getByRole("button", { name: "打开 AI资讯 菜单" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "从工作台移除" }));
@@ -588,7 +589,10 @@ describe("WorkbenchPage", () => {
 
     await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "打开插件库" }));
 
-    expect(screen.getByRole("button", { name: "恢复 AI资讯" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "恢复 AI资讯" }));
+
+    expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
+    expect(aiNewsRenderMock.mock.calls.length).toBeGreaterThan(renderCountAfterAdd);
   });
 
   it("已添加插件不会重复添加第二个实例", async () => {
