@@ -3,8 +3,8 @@
 ## 1. 文档状态
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
-- 状态：原始 spec 与原生提醒调度修订均已获用户书面批准
-- 日期：2026-07-11
+- 状态：原始 spec、原生提醒调度修订与 2026-07-12 验收修复增量均已获用户书面批准
+- 日期：2026-07-12
 - 产品参考：[Change 0004 增量产品需求](../../prd/iteration-prd.md)
 - Logo 参考：[皇冠花生 Logo 概念稿](../../assets/peanut-logo-concept.png)
 
@@ -18,6 +18,7 @@
 2. 健康提醒真实通知闭环没有在打包 `.app` 中验证，用户已经复现 1 分钟提醒不出现；提醒列表同时存在信息密度不足。
 3. JSON 与二维码插件存在多余复制步骤、文件选择状态错误，以及文字选择与卡片拖动冲突。
 4. Personal Work Console 名称不易记忆，当前品牌没有可交付的专业 App 图标。
+5. 本地安装验收发现：二维码真实剪贴板图片粘贴不可用、前台聚焦时看不到健康提醒、通知图标仍使用旧图标、插件库三态过于复杂，以及若干文案和视觉重复问题。
 
 ## 3. 目标与成功标准
 
@@ -37,6 +38,7 @@
 - 旧状态文件加载后布局不丢失，既有卡片默认锁定。
 - 构建后的 `花生桌面.app` 可以读取原有应用数据。
 - 1 分钟提醒在前台、最小化和隐藏状态下均产生真实 macOS 通知。
+- 花生桌面窗口前台聚焦时，到期提醒通过应用内提醒可见；最小化和隐藏时继续通过系统通知可见。
 - 完整测试、类型检查、前端构建、Rust 测试和 `.app` 构建通过。
 
 ## 4. 非目标
@@ -49,6 +51,9 @@
 - 不使用应用退出后仍会触发的系统级预约通知或独立后台进程。
 - 不让 Rust 接管完整 `AppState`，不新增第二个持久化状态文件。
 - 不重构与本次行为无关的工作台、插件协议或原型代码。
+- 不直接复制 iconfont 或其他第三方平台的未授权图标资源。
+- 不为每条健康提醒单独配置通知图标；通知图标统一来自 `.app` bundle。
+- 不删除被移除插件的历史布局、配置或数据；插件库简化只改变用户可见分类和文案。
 
 ## 5. 总体架构
 
@@ -383,9 +388,133 @@ interface PlatformBridge {
 - 正式图标必须移除水印和无效留白，保持花生主体、简洁表情、小皇冠、强轮廓和少量扁平色。
 - 至少检查 16、32、128 和 256 px 视觉结果，主体不能糊成圆形或让皇冠脱离花生。
 
-## 12. 预计文件影响
+## 12. 2026-07-12 验收修复规范
 
-### 12.1 协议与状态
+本节是本地安装验收后新增的收口前修复范围。它覆盖用户 2026-07-12 提出的 7 个问题，不新开 change，不扩大 MVP 边界。
+
+### 12.1 二维码系统剪贴板图片读取
+
+现有 `QrCodePlugin` 的 `onPaste` 只能处理浏览器事件中包含 `clipboardData.items` 的图片。真实 `.app` 中该路径不可靠，因此需要新增平台桥接能力：
+
+```ts
+export type ClipboardImageData = {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+};
+
+export interface PlatformBridge {
+  readClipboardImage(): Promise<ClipboardImageData | null>;
+}
+```
+
+实现要求：
+
+- `createTauriPlatformBridge().readClipboardImage()` 使用 `@tauri-apps/plugin-clipboard-manager` 的 `readImage()`。
+- 读取成功后返回 `rgba()` 与 `size()`；读取失败按“剪贴板无图片”处理并返回 `null`，不在二维码插件中展示提示。
+- `apps/desktop/src-tauri/capabilities/default.json` 增加 `clipboard-manager:allow-read-image`，保留已有 `clipboard-manager:allow-write-text`。
+- `QrCodePlugin` 保留现有文件选择、拖拽和浏览器 paste 图片路径，并新增 `Command+V` 系统剪贴板兜底路径。
+- 解码模式下，用户按 `Command+V` 时先检查浏览器 paste 事件是否已经提供图片；若没有图片，再调用 `platform.readClipboardImage()`。
+- 读取到系统剪贴板图片后，从 RGBA 和尺寸构造 `ImageData`，并用 canvas 生成 PNG data URL 作为预览，来源名称固定为“剪贴板图片”。
+- 剪贴板无图片时不阻止默认行为，不改变当前来源、预览、解码结果或错误状态，不展示任何提示。
+- 有图片但未识别到二维码时，复用现有“未识别到二维码”等解码错误展示。
+
+### 12.2 前台聚焦提醒可见
+
+原生调度器仍是唯一到期检查所有者。为了避免 macOS 前台应用不展示系统横幅导致用户看不到提醒，需要把“前台可见提醒”和“后台系统通知”分流：
+
+```ts
+export type HealthReminderForegroundAlert = {
+  ruleId: string;
+  title: string;
+  message: string;
+  triggeredAt: string;
+};
+
+export type HealthReminderRuntimeSnapshot = {
+  version: number;
+  rules: HealthReminderRule[];
+  notificationsSentDelta: number;
+  notificationFailuresDelta: number;
+  foregroundAlerts: HealthReminderForegroundAlert[];
+  runtimeError: string | null;
+};
+
+export interface PlatformBridge {
+  syncHealthReminderWindowState(foregroundVisible: boolean): Promise<void>;
+}
+```
+
+Rust 运行时新增进程内字段：
+
+- `foregroundVisible: bool`：由前端在窗口可见并获得焦点时同步为 `true`，隐藏、最小化、失焦或页面不可见时同步为 `false`。
+- `foregroundAlerts: HealthReminderForegroundAlert[]`：前台可见时到期的提醒事件，读取快照时原子返回并清空。
+
+调度行为：
+
+- 到期规则无论前台还是后台，都只推进一次 `lastTriggeredAt` 与 `nextTriggerAt`。
+- `foregroundVisible == true` 时，不调用系统通知；把提醒标题、文案、规则 ID 和触发时间加入 `foregroundAlerts`，等待前端读取后展示应用内提醒。
+- `foregroundVisible == false` 时，继续调用系统通知。
+- 系统通知发送成功增加 `notificationsSentDelta`；前台应用内提醒也增加同一个成功诊断增量，因为对用户而言已经成功提醒。
+- 前台应用内提醒不写入持久化状态，不创建系统预约通知。
+- 同一条规则同一计划时间不得同时产生系统通知和应用内提醒。
+
+前端行为：
+
+- `WorkbenchPage` 在 `visibilitychange`、`focus`、`blur`、启动和卸载时同步 `foregroundVisible`。
+- 当前页面可见且聚焦时，轮询原生快照的间隔改为 1 秒，以降低前台应用内提醒延迟；页面隐藏或被系统挂起时不依赖该轮询。
+- `applyHealthRuntimeSnapshot` 处理 `foregroundAlerts`，在工作台内展示应用级健康提醒 Toast 或横幅，内容至少包含提醒标题和文案。
+- 前台提醒提示自动消失，不写入 `AppState`，不影响健康提醒规则编辑状态。
+
+### 12.3 插件库用户状态简化
+
+内部 `DrawerStatus` 可继续保留 `hidden`，但 UI 不再暴露“已隐藏”“恢复”“可恢复”：
+
+- 插件库只渲染两个区块：“可添加”和“已添加”。
+- `status === "not-added"` 和 `status === "hidden"` 的插件都进入“可添加”。
+- `status === "hidden"` 的插件按钮文案仍显示“添加”，点击时调用现有 `onRestore(pluginId)`。
+- `status === "not-added"` 的插件按钮文案显示“添加”，点击时调用 `onAdd(pluginId)`。
+- `status === "visible"` 的插件进入“已添加”，按钮显示“已添加”并禁用。
+- 不渲染“已隐藏”“恢复”“没有已隐藏插件”等文案。
+
+### 12.4 卡片标题栏与健康提醒视觉清理
+
+- 顶部应用标题区域删除副文案“本地工作台 · macOS”。
+- 健康提醒卡片标题栏不再展示下一条提醒摘要；标题栏副文案可以为空或展示非重复的静态说明，但不得包含下一条时间和提醒标题。
+- 健康提醒内容区保留唯一的启用数量与下一条提醒摘要。
+- 删除“新增提醒”下方重复分隔线。最终视觉只能保留一个必要分隔，不能出现双横线。
+
+### 12.5 解锁图标与图标来源规则
+
+- 锁定状态继续使用闭合锁。
+- 解锁状态必须使用“锁梁完全打开”的图标语义。若现有 `lucide-react` 的 `Unlock` 表达不够明显，可以在本项目中新增一个小型内联 SVG 组件 `UnlockedIcon`，只服务这一处语义。
+- 新图标继续提供 `aria-hidden`，按钮本身继续提供 `aria-label` 和 `title`。
+- 后续图标设计参考 iconfont 的清晰线性图标风格，但不得直接复制未授权第三方 SVG 或下载资源。
+
+### 12.6 通知图标刷新
+
+- 确认 `apps/desktop/src-tauri/icons/icon.icns` 与 PNG 图标均为最新花生图标。
+- `tauri.conf.json` 的 app version 从 `0.1.0` 提升到 `0.1.1`，促使 macOS 识别新安装包元数据；如 `apps/desktop/package.json` 存在对应版本，也同步到 `0.1.1`。
+- 本地安装验收时，用 `ditto` 覆盖 `/Applications/花生桌面.app` 后，执行 LaunchServices 重新注册：
+
+```bash
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/花生桌面.app
+touch /Applications/花生桌面.app
+```
+
+- 真实验收记录中必须写入 `Info.plist` 的 `CFBundleIconFile`、`CFBundleVersion` 或 `CFBundleShortVersionString`，以及通知中图标是否已经更新。
+
+### 12.7 验收修复测试要求
+
+- 二维码插件测试覆盖：浏览器 paste 图片、系统剪贴板图片兜底、剪贴板无图片不变、文件选择仍可用。
+- 平台桥接测试覆盖：`readClipboardImage()` 成功返回 RGBA/尺寸，失败返回 `null`。
+- 工作台测试覆盖：副文案消失、健康标题栏不再显示下一条提醒、前台 `foregroundAlerts` 生成应用内提醒、插件库不再渲染已隐藏区块。
+- Rust 测试覆盖：`foregroundVisible == true` 时不调用系统通知但产生 `foregroundAlerts`；`foregroundVisible == false` 时调用系统通知；读取快照只消费一次前台提醒事件。
+- 构建后的 `.app` 必须重新安装到 `/Applications/花生桌面.app`，并由用户或人工验收确认二维码粘贴、前台提醒和通知图标。
+
+## 13. 预计文件影响
+
+### 13.1 协议与状态
 
 - `packages/plugin-contract/src/index.ts`
 - `packages/plugin-contract/src/index.test.ts`
@@ -394,7 +523,7 @@ interface PlatformBridge {
 - `packages/workbench-core/src/index.ts`
 - `packages/workbench-core/src/index.test.ts`
 
-### 12.2 桌面应用
+### 13.2 桌面应用
 
 - `apps/desktop/src/workbench/WorkbenchPage.tsx`
 - `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
@@ -408,21 +537,21 @@ interface PlatformBridge {
 - `apps/desktop/src/app/platform.test.ts`
 - `apps/desktop/src/app/app.css`
 
-### 12.3 Tauri 与品牌
+### 13.3 Tauri 与品牌
 
 - `apps/desktop/src-tauri/Cargo.toml`
 - `apps/desktop/src-tauri/Cargo.lock`
 - `apps/desktop/src-tauri/src/health_scheduler.rs`
 - `apps/desktop/src-tauri/src/lib.rs`
 - `apps/desktop/src-tauri/tauri.conf.json`
-- `apps/desktop/src-tauri/capabilities/default.json`，仅在根因证据要求时修改
+- `apps/desktop/src-tauri/capabilities/default.json`
 - `apps/desktop/src-tauri/icons/*`
 
 原生调度只允许增加当前 Rust 模块直接需要的 `serde`、`serde_json` 和 `chrono`；不得引入新的异步运行时、数据库或调度框架。不应修改 `prototypes/`。
 
-## 13. 自动化验证计划
+## 14. 自动化验证计划
 
-### 13.1 协议、存储与核心
+### 14.1 协议、存储与核心
 
 - `LayoutItem.locked` 类型和构造测试。
 - 缺失 `locked` 的旧 layout 与 `lastLayout` 解码为 `true`。
@@ -431,7 +560,7 @@ interface PlatformBridge {
 - 移除、恢复、移动、缩放、锁定和 reset 行为同步 `layout` 与 `lastLayout`。
 - `isSameLayout` 检测锁定状态变化。
 
-### 13.2 工作台与插件
+### 14.2 工作台与插件
 
 - 每个网格 item 的 `static` 与 `locked` 一致。
 - 锁定卡片没有 resize，未锁定卡片可以移动和缩放。
@@ -439,17 +568,19 @@ interface PlatformBridge {
 - 已删除入口、快捷键和菜单不再渲染或响应。
 - 图标按钮有正确名称、title 和键盘行为。
 - 健康提醒、JSON Toast 和二维码粘贴覆盖产品验收中的全部分支。
+- 二维码系统剪贴板图片读取、剪贴板无图片不变、前台健康提醒应用内 Toast 覆盖 2026-07-12 验收修复分支。
 - 连续 JSON 操作和连续二维码图片处理不会由旧 Promise 覆盖新状态。
 
-### 13.3 平台与配置
+### 14.3 平台与配置
 
 - 权限 `granted`、`prompt`、`denied` 与查询异常。
+- 剪贴板图片读取成功和失败。
 - 规则同步成功、解析/校验失败、channel 失败和版本替换。
 - 原生快照只消费一次诊断增量，旧版本规则字段不覆盖前端新规则。
-- 前端恢复可见时拉取快照；非规则状态保存不重建调度版本。
+- 前端恢复可见时拉取快照；前台可见状态同步到 Rust；非规则状态保存不重建调度版本。
 - 产品名、窗口标题、宽高和 identifier 配置断言或有针对性的配置检查。
 
-### 13.4 Rust 调度器
+### 14.4 Rust 调度器
 
 - 正常连续检查中，1 分钟间隔规则只发送一次并把下一次时间推进到未来。
 - 同一轮多条规则分别发送；单条失败不阻止其他规则，成功和失败增量准确。
@@ -460,8 +591,9 @@ interface PlatformBridge {
 - 规则替换优先于下一轮到期检查；旧版本运行时结果不能继续调度。
 - 读取快照原子取出并清零诊断增量，第二次读取不重复返回。
 - 清除运行时错误不改变规则、版本或诊断增量。
+- 前台可见时到期规则产生 `foregroundAlerts` 且不调用系统通知；后台时调用系统通知且不产生前台提醒事件。
 
-## 14. 原生与构建验证计划
+## 15. 原生与构建验证计划
 
 按顺序执行：
 
@@ -471,14 +603,15 @@ interface PlatformBridge {
 4. Rust 测试。
 5. Tauri `.app` 构建。
 6. 启动 `花生桌面.app`，确认旧状态加载、默认窗口和图标。
-7. 真实剪贴板验证：JSON 自动复制与二维码图片粘贴。
-8. 真实通知验证：首次授权、前台 1 分钟、最小化 1 分钟、隐藏 1 分钟、状态切换不重复、完全退出不触发。
+7. 真实剪贴板验证：JSON 自动复制与二维码图片粘贴，二维码图片粘贴必须覆盖真实系统剪贴板图片。
+8. 真实通知验证：首次授权、前台聚焦 1 分钟应用内提醒、最小化 1 分钟系统通知、隐藏 1 分钟系统通知、状态切换不重复、完全退出不触发。
 9. 睡眠验证：设置 1 分钟提醒后让 Mac 睡眠超过一个周期，唤醒时不补发，下一次时间重算到未来并在后续正常周期通知。
 10. 规则并发验证：在临近到期时编辑或删除规则，确认旧版本结果不覆盖新规则、不恢复删除项，后续只按最新规则触发。
+11. 通知图标验证：重新安装 `/Applications/花生桌面.app` 后，健康提醒通知展示最新花生图标。
 
 如果真实 GUI 自动化仍受辅助访问限制，必须由人工执行并把步骤、结果和系统状态写入当前 change 的 review；不能用 mock 测试替代，也不能把 change 标记完成。
 
-## 15. 对抗性审查清单
+## 16. 对抗性审查清单
 
 - 旧状态缺少 `locked` 是否会被拒绝或误判为解锁？
 - 网格返回 layout 时是否丢失 `locked`？
@@ -496,11 +629,17 @@ interface PlatformBridge {
 - 原生快照读取是否会重复累计诊断，或用旧版本覆盖刚编辑/删除的规则？
 - 睡眠恢复是否错误补发过期提醒，或重排到仍在过去的时间？
 - 应用完全退出后是否仍存在系统预约通知或独立后台线程？
+- 前台聚焦时是否因为只发送系统通知而对用户不可见？
+- 前台应用内提醒与系统通知是否可能同一计划时间重复打扰？
+- 二维码系统剪贴板读取失败是否错误清空已有解码结果？
+- 插件库去掉“可恢复”后，是否仍保留隐藏插件的原布局和配置？
+- 通知图标是否被 macOS 旧 bundle 缓存继续污染？
 
-## 16. 实施门禁
+## 17. 实施门禁
 
 - 原生提醒调度修订获得用户书面复核前不得继续编写该部分产品代码。
 - 复核后使用 `superpowers:writing-plans` 更新 `../plans/` 中的现有分阶段实施计划，不另建平行计划。
 - 第 8.4 节诊断门禁已完成；后续实现必须严格采用第 8.5–8.8 节批准边界。
+- 2026-07-12 验收修复增量已获用户确认；后续实现必须严格采用第 12 节批准边界。
 - 实施完成后必须在 `../reviews/` 记录自动化、构建、真实 `.app` 验收和剩余风险。
 - 收口时同步当前 change README、`docs/README.md` 的需求参考链路以及根 `AGENTS.md` 的当前增量 PRD 和 spec 路由。
