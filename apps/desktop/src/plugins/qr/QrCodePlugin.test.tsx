@@ -78,6 +78,18 @@ class MockImage {
   }
 }
 
+class MockImageData {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+
+  constructor(data: Uint8ClampedArray, width: number, height: number) {
+    this.data = data;
+    this.width = width;
+    this.height = height;
+  }
+}
+
 const imageData = {
   data: new Uint8ClampedArray(4),
   width: 120,
@@ -87,6 +99,7 @@ const imageData = {
 const canvasContext = {
   drawImage: vi.fn(),
   getImageData: vi.fn(() => imageData),
+  putImageData: vi.fn(),
 };
 
 describe("QrCodePlugin", () => {
@@ -96,11 +109,16 @@ describe("QrCodePlugin", () => {
     createQrDataUrlMock.mockResolvedValue({ ok: true, dataUrl: "data:image/png;base64,mock-generated" });
     vi.stubGlobal("FileReader", MockFileReader as unknown as typeof FileReader);
     vi.stubGlobal("Image", MockImage as unknown as typeof Image);
+    vi.stubGlobal("ImageData", MockImageData as unknown as typeof ImageData);
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
       canvasContext as unknown as CanvasRenderingContext2D,
     );
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,mock-clipboard",
+    );
     canvasContext.drawImage.mockClear();
     canvasContext.getImageData.mockClear();
+    canvasContext.putImageData.mockClear();
   });
 
   afterEach(() => {
@@ -144,6 +162,46 @@ describe("QrCodePlugin", () => {
 
     expect(notCancelled).toBe(false);
     expect(await screen.findByText("剪贴板图片")).toBeInTheDocument();
+  });
+
+  it("浏览器 paste 没有图片时读取系统剪贴板图片并解码", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "clipboard-result" });
+    const readClipboardImage = vi.fn(async () => ({
+      rgba: new Uint8Array(120 * 120 * 4),
+      width: 120,
+      height: 120,
+    }));
+    render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+    fireEvent.paste(screen.getByTestId("qr-plugin"), {
+      clipboardData: { items: [] },
+    });
+
+    expect(await screen.findByText("剪贴板图片")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("clipboard-result")).toBeInTheDocument();
+    expect(readClipboardImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("系统剪贴板也没有图片时保持当前解码结果不变", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "old-result" });
+    const readClipboardImage = vi.fn(async () => null);
+    render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+    await userEvent.upload(
+      screen.getByLabelText("选择二维码图片"),
+      new File(["image"], "code.png", { type: "image/png" }),
+    );
+    expect(await screen.findByDisplayValue("old-result")).toBeInTheDocument();
+
+    fireEvent.paste(screen.getByTestId("qr-plugin"), {
+      clipboardData: { items: [] },
+    });
+
+    expect(screen.getByDisplayValue("old-result")).toBeInTheDocument();
+    expect(screen.getByText("code.png")).toBeInTheDocument();
+    expect(readClipboardImage).toHaveBeenCalledTimes(1);
   });
 
   it("剪贴板没有图片时状态完全不变", async () => {

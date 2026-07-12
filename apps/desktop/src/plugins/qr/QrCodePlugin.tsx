@@ -83,6 +83,20 @@ async function readImageData(file: File): Promise<{ imageData: ImageData; imageU
   };
 }
 
+function createPreviewFromImageData(imageData: ImageData): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = imageData.width;
+  canvas.height = imageData.height;
+
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("图片无法读取");
+  }
+
+  context.putImageData(imageData, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
 export function QrCodePlugin({
   platform,
   onGenerateSuccess,
@@ -157,10 +171,7 @@ export function QrCodePlugin({
       return;
     }
 
-    setDecodePending(true);
-    setDecodedPreview(null);
-    setDecodeResult(null);
-    setDecodeError(null);
+    startDecode();
 
     void (async () => {
       try {
@@ -169,17 +180,7 @@ export function QrCodePlugin({
           return;
         }
 
-        setDecodedPreview({ fileName: displayName, imageUrl });
-        const result = decodeQrFromImageData(imageData);
-        if (!result.ok) {
-          setDecodeResult(null);
-          setDecodeError(result.error);
-          return;
-        }
-
-        setDecodeResult(result);
-        setDecodeError(null);
-        onDecodeSuccess?.();
+        finishDecode(imageData, imageUrl, displayName);
       } catch {
         if (decodeSequenceRef.current !== currentSequence) {
           return;
@@ -194,6 +195,60 @@ export function QrCodePlugin({
         }
       }
     })();
+  }
+
+  function startDecode() {
+    setDecodePending(true);
+    setDecodedPreview(null);
+    setDecodeResult(null);
+    setDecodeError(null);
+  }
+
+  function finishDecode(imageData: ImageData, imageUrl: string, sourceName: string) {
+    setDecodedPreview({ fileName: sourceName, imageUrl });
+    const result = decodeQrFromImageData(imageData);
+    if (!result.ok) {
+      setDecodeResult(null);
+      setDecodeError(result.error);
+      return;
+    }
+
+    setDecodeResult(result);
+    setDecodeError(null);
+    onDecodeSuccess?.();
+  }
+
+  async function processClipboardImageFallback() {
+    const clipboardImage = await platform.readClipboardImage();
+    if (!clipboardImage) {
+      return;
+    }
+
+    const currentSequence = decodeSequenceRef.current + 1;
+    decodeSequenceRef.current = currentSequence;
+    startDecode();
+
+    try {
+      const imageData = new ImageData(
+        new Uint8ClampedArray(clipboardImage.rgba),
+        clipboardImage.width,
+        clipboardImage.height,
+      );
+      const imageUrl = createPreviewFromImageData(imageData);
+      if (decodeSequenceRef.current === currentSequence) {
+        finishDecode(imageData, imageUrl, "剪贴板图片");
+      }
+    } catch {
+      if (decodeSequenceRef.current === currentSequence) {
+        setDecodedPreview(null);
+        setDecodeResult(null);
+        setDecodeError("图片无法读取");
+      }
+    } finally {
+      if (decodeSequenceRef.current === currentSequence) {
+        setDecodePending(false);
+      }
+    }
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -212,6 +267,7 @@ export function QrCodePlugin({
     );
     const file = imageItem?.getAsFile() ?? null;
     if (!file) {
+      void processClipboardImageFallback();
       return;
     }
 
