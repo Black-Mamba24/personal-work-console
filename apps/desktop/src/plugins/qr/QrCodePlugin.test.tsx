@@ -183,6 +183,43 @@ describe("QrCodePlugin", () => {
     expect(readClipboardImage).toHaveBeenCalledTimes(1);
   });
 
+  it("macOS TIFF paste 优先读取系统剪贴板图片", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "native-result" });
+    const readClipboardImage = vi.fn(async () => ({
+      rgba: new Uint8Array(120 * 120 * 4),
+      width: 120,
+      height: 120,
+    }));
+    render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+    fireEvent.paste(screen.getByTestId("qr-plugin"), {
+      clipboardData: {
+        items: [
+          {
+            kind: "file",
+            type: "image/tiff",
+            getAsFile: () => new File(["tiff"], "clipboard.tiff", { type: "image/tiff" }),
+          },
+        ],
+      },
+    });
+
+    expect(await screen.findByDisplayValue("native-result")).toBeInTheDocument();
+    expect(screen.queryByText("请选择 PNG 或 JPEG 图片。")).not.toBeInTheDocument();
+    expect(readClipboardImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("解码入口不承诺拖入且上传区域可聚焦", async () => {
+    render(<QrCodePlugin platform={bridge()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+
+    expect(screen.getByText("粘贴或选择 PNG/JPEG 图片")).toBeInTheDocument();
+    expect(screen.queryByText(/拖入/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("二维码图片粘贴区域")).toHaveAttribute("tabindex", "0");
+  });
+
   it("系统剪贴板也没有图片时保持当前解码结果不变", async () => {
     decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "old-result" });
     const readClipboardImage = vi.fn(async () => null);

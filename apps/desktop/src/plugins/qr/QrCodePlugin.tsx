@@ -218,10 +218,10 @@ export function QrCodePlugin({
     onDecodeSuccess?.();
   }
 
-  async function processClipboardImageFallback() {
+  async function processClipboardImageFallback(): Promise<boolean> {
     const clipboardImage = await platform.readClipboardImage();
     if (!clipboardImage) {
-      return;
+      return false;
     }
 
     const currentSequence = decodeSequenceRef.current + 1;
@@ -238,12 +238,14 @@ export function QrCodePlugin({
       if (decodeSequenceRef.current === currentSequence) {
         finishDecode(imageData, imageUrl, "剪贴板图片");
       }
+      return true;
     } catch {
       if (decodeSequenceRef.current === currentSequence) {
         setDecodedPreview(null);
         setDecodeResult(null);
         setDecodeError("图片无法读取");
       }
+      return true;
     } finally {
       if (decodeSequenceRef.current === currentSequence) {
         setDecodePending(false);
@@ -263,16 +265,21 @@ export function QrCodePlugin({
     }
 
     const imageItem = Array.from(event.clipboardData.items).find(
-      (item) => item.kind === "file" && item.type.startsWith("image/"),
+      (item) =>
+        item.kind === "file" &&
+        (item.type === "image/png" || item.type === "image/jpeg"),
     );
     const file = imageItem?.getAsFile() ?? null;
-    if (!file) {
-      void processClipboardImageFallback();
-      return;
+    if (file) {
+      event.preventDefault();
     }
 
-    event.preventDefault();
-    processDecodeFile(file, "剪贴板图片");
+    void (async () => {
+      const processedSystemImage = await processClipboardImageFallback();
+      if (!processedSystemImage && file) {
+        processDecodeFile(file, "剪贴板图片");
+      }
+    })();
   }
 
   function handleDragEnter(event: DragEvent<HTMLElement>) {
@@ -360,14 +367,16 @@ export function QrCodePlugin({
         <div className="qr-plugin__content qr-plugin__content--decode">
           <div className="qr-plugin__upload-pane">
             <div
+              aria-label="二维码图片粘贴区域"
               className={`qr-plugin__upload ${dragActive ? "qr-plugin__upload--drag-active" : ""}`}
               onDragEnter={handleDragEnter}
               onDragLeave={handleDragLeave}
               onDragOver={handleDragOver}
               onDrop={handleDrop}
+              tabIndex={0}
             >
               <span className="qr-plugin__label">二维码图片</span>
-              <span className="qr-plugin__upload-copy">拖入、粘贴或选择 PNG/JPEG 图片</span>
+              <span className="qr-plugin__upload-copy">粘贴或选择 PNG/JPEG 图片</span>
               <button
                 className="secondary-button"
                 onClick={() => decodeInputRef.current?.click()}
