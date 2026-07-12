@@ -1,7 +1,11 @@
+use reqwest::{header::USER_AGENT, StatusCode, Url};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
+
+const AIHOT_BASE_URL: &str = "https://aihot.virxact.com";
+const AIHOT_USER_AGENT: &str = "pwc-ai-news/0.1 (+https://aihot.virxact.com/)";
 
 fn data_file_path_from_dir(dir: PathBuf) -> Result<PathBuf, String> {
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
@@ -43,6 +47,52 @@ fn save_app_state_to_path(path: &Path, state_json: &str) -> Result<(), String> {
     fs::rename(&temp_path, path).map_err(|error| error.to_string())
 }
 
+fn selected_items_url(since: &str, take: u16) -> Result<Url, String> {
+    if take == 0 || take > 100 {
+        return Err("AIHot take 必须在 1 到 100 之间".to_string());
+    }
+
+    let mut url = Url::parse(&format!("{AIHOT_BASE_URL}/api/public/items"))
+        .map_err(|error| error.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("mode", "selected")
+        .append_pair("since", since)
+        .append_pair("take", &take.to_string());
+    Ok(url)
+}
+
+fn hot_topics_url() -> Result<Url, String> {
+    Url::parse(&format!("{AIHOT_BASE_URL}/api/public/hot-topics"))
+        .map_err(|error| error.to_string())
+}
+
+fn aihot_get_request(client: &reqwest::Client, url: Url) -> Result<reqwest::Request, String> {
+    client
+        .get(url)
+        .header(USER_AGENT, AIHOT_USER_AGENT)
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+fn ensure_aihot_success(status: StatusCode) -> Result<(), String> {
+    if status.is_success() {
+        return Ok(());
+    }
+
+    Err(format!("AIHot 请求失败：HTTP {}", status.as_u16()))
+}
+
+async fn fetch_aihot_url(url: Url) -> Result<String, String> {
+    let client = reqwest::Client::new();
+    let request = aihot_get_request(&client, url)?;
+    let response = client
+        .execute(request)
+        .await
+        .map_err(|error| error.to_string())?;
+    ensure_aihot_success(response.status())?;
+    response.text().await.map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn get_data_file_path(app: AppHandle) -> Result<String, String> {
     data_file_path(&app).map(|path| path.to_string_lossy().to_string())
@@ -60,6 +110,16 @@ fn save_app_state(app: AppHandle, state_json: String) -> Result<(), String> {
     save_app_state_to_path(&path, &state_json)
 }
 
+#[tauri::command]
+async fn fetch_aihot_selected_items(since: String, take: u16) -> Result<String, String> {
+    fetch_aihot_url(selected_items_url(&since, take)?).await
+}
+
+#[tauri::command]
+async fn fetch_aihot_hot_topics() -> Result<String, String> {
+    fetch_aihot_url(hot_topics_url()?).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -68,7 +128,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_data_file_path,
             load_app_state,
-            save_app_state
+            save_app_state,
+            fetch_aihot_selected_items,
+            fetch_aihot_hot_topics
         ])
         .run(tauri::generate_context!())
         .expect("运行 Tauri 应用失败");
@@ -77,8 +139,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        data_file_path_from_dir, load_app_state_from_path, save_app_state_to_path,
-        temporary_data_file_path,
+        aihot_get_request, data_file_path_from_dir, ensure_aihot_success, load_app_state_from_path,
+        save_app_state_to_path, selected_items_url, temporary_data_file_path, AIHOT_USER_AGENT,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -161,5 +223,45 @@ mod tests {
         if dir.exists() {
             fs::remove_dir_all(dir).expect("应清理测试目录");
         }
+    }
+
+    #[test]
+    fn selected_items_url_contains_fixed_mode_since_and_take() {
+        let url =
+            selected_items_url("2026-07-10T16:00:00.000Z", 100).expect("应构造 selected items URL");
+
+        assert_eq!(url.as_str(), "https://aihot.virxact.com/api/public/items?mode=selected&since=2026-07-10T16%3A00%3A00.000Z&take=100");
+    }
+
+    #[test]
+    fn selected_items_url_rejects_zero_take() {
+        let error =
+            selected_items_url("2026-07-10T16:00:00.000Z", 0).expect_err("take 为 0 时应失败");
+
+        assert_eq!(error, "AIHot take 必须在 1 到 100 之间");
+    }
+
+    #[test]
+    fn aihot_request_uses_declared_user_agent() {
+        let client = reqwest::Client::new();
+        let url = reqwest::Url::parse("https://aihot.virxact.com/api/public/hot-topics")
+            .expect("测试 URL 应合法");
+        let request = aihot_get_request(&client, url).expect("应构造请求");
+
+        assert_eq!(
+            request
+                .headers()
+                .get(reqwest::header::USER_AGENT)
+                .and_then(|value| value.to_str().ok()),
+            Some(AIHOT_USER_AGENT)
+        );
+    }
+
+    #[test]
+    fn non_success_status_maps_to_short_error() {
+        let error = ensure_aihot_success(reqwest::StatusCode::TOO_MANY_REQUESTS)
+            .expect_err("429 应被映射为错误");
+
+        assert_eq!(error, "AIHot 请求失败：HTTP 429");
     }
 }
