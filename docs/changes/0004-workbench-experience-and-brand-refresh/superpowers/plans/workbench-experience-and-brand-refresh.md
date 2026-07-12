@@ -2893,6 +2893,7 @@ Expected: FAIL；TIFF 路径显示文件类型错误，上传区缺少焦点语�
 - 把 `processClipboardImageFallback` 改为返回 `Promise<boolean>`，成功处理图片返回 `true`，无图片返回 `false`。
 - `handlePaste` 先 await 系统剪贴板；返回 `false` 后只接受浏览器 PNG/JPEG 文件项。
 - 上传容器增加 `aria-label="二维码图片粘贴区域"`、`tabIndex={0}`，使点击非交互区域后焦点留在插件内。
+- 插件根元素增加 `onKeyDown`：解码模式收到 `metaKey + v` 时同步 `preventDefault()` 并调用 `processClipboardImageFallback()`，使真实 `Command+V` 不依赖 WebView 是否派发 `paste`。
 - 文案改为“粘贴或选择 PNG/JPEG 图片”。
 
 Run:

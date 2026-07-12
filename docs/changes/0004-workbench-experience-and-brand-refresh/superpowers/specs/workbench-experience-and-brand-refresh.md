@@ -663,7 +663,15 @@ touch /Applications/花生桌面.app
 
 解码模式的上传区域使用 `tabIndex={0}`，使用户点击非交互区域后可以把焦点留在插件内；按钮和隐藏 file input 保持原行为。粘贴事件继续在插件根元素统一接收冒泡事件，不增加全局监听器。
 
-粘贴事件按以下顺序处理：
+真实 `.app` 复验确认：上传区获得焦点后由辅助功能发送 `Command+V`，WebView 没有可靠派发 `paste` 事件，界面保持旧结果。故键盘快捷键不能继续只依赖 `onPaste`。
+
+`Command+V` 按以下顺序处理：
+
+1. 插件根元素接收冒泡的 `keydown`；仅在解码模式、`metaKey === true` 且按键为 `v` 时处理。
+2. 阻止默认行为并调用 `platform.readClipboardImage()`；有图片时完成 RGBA 预览和解码，无图片时保持当前状态不变。
+3. 因快捷键默认行为已被阻止，同一次按键不再进入第二次浏览器 paste 处理，避免重复解码。
+
+菜单粘贴或浏览器直接派发的 `paste` 事件按以下顺序处理：
 
 1. 非解码模式立即返回。
 2. 调用 `platform.readClipboardImage()`。
@@ -671,7 +679,7 @@ touch /Applications/花生桌面.app
 4. 系统剪贴板返回 `null` 时，从 `clipboardData.items` 中查找 PNG/JPEG 图片文件并调用现有 `processDecodeFile`。
 5. 只有确认存在可处理图片时才阻止默认粘贴；系统和浏览器路径都无图片时不改预览、结果、错误或 pending 状态。
 
-浏览器事件中的 `image/tiff` 或其他非 PNG/JPEG 图片项不能直接进入 `processDecodeFile`，避免错误提示抢先阻断系统剪贴板路径。`PlatformBridge` 接口保持不变，不新增第二套原生命令。
+浏览器事件中的 `image/tiff` 或其他非 PNG/JPEG 图片项不能直接进入 `processDecodeFile`，避免错误提示抢先阻断系统剪贴板路径。`onKeyDown` 与 `onPaste` 复用同一个 `processClipboardImageFallback`，`PlatformBridge` 接口保持不变，不新增第二套原生命令。
 
 ### 18.4 前台提醒 Toast
 
@@ -703,6 +711,7 @@ touch /Applications/花生桌面.app
 
 - 二维码测试先覆盖 `image/tiff` 浏览器项存在时仍调用系统剪贴板并成功解码，再实现数据源优先级。
 - 二维码测试覆盖上传区获得焦点、入口文案不含“拖入”、系统无图片时回退浏览器 PNG 文件、两条路径都无图片时状态不变。
+- 二维码测试覆盖解码区域聚焦后 `Command+V` 直接读取系统图片；生成模式或非 `Command+V` 按键不触发读取。
 - 工作台测试覆盖“健康提醒”上下文、标题和文案；CSS 静态断言或构建产物检查覆盖稳定宽度规则。
 - 配置检查覆盖版本、identifier、Info.plist 覆盖项和版本化资源映射。
 - 完整前端测试、workspace 包测试、TypeScript `--noEmit`、Vite build、Rust 测试、`cargo check` 和 Tauri app build 必须全部通过。
