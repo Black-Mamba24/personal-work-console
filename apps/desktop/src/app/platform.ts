@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   isPermissionGranted,
   requestPermission,
@@ -13,7 +13,21 @@ export type HealthReminderRuntimeSnapshot = {
   rules: HealthReminderRule[];
   notificationsSentDelta: number;
   notificationFailuresDelta: number;
+  foregroundAlerts: HealthReminderForegroundAlert[];
   runtimeError: string | null;
+};
+
+export type ClipboardImageData = {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+};
+
+export type HealthReminderForegroundAlert = {
+  ruleId: string;
+  title: string;
+  message: string;
+  triggeredAt: string;
 };
 
 export function resolveNotificationPermissionStatus(
@@ -40,6 +54,8 @@ export interface PlatformBridge {
   syncHealthReminderRules(version: number, rules: HealthReminderRule[]): Promise<void>;
   takeHealthReminderRuntimeSnapshot(): Promise<HealthReminderRuntimeSnapshot>;
   clearHealthReminderRuntimeError(): Promise<void>;
+  readClipboardImage(): Promise<ClipboardImageData | null>;
+  syncHealthReminderWindowState(foregroundVisible: boolean): Promise<void>;
   writeClipboard(text: string): Promise<void>;
 }
 
@@ -80,6 +96,18 @@ export function createTauriPlatformBridge(): PlatformBridge {
     },
     async clearHealthReminderRuntimeError() {
       await invoke("clear_health_reminder_runtime_error");
+    },
+    async readClipboardImage() {
+      try {
+        const image = await readImage();
+        const [rgba, size] = await Promise.all([image.rgba(), image.size()]);
+        return { rgba, width: size.width, height: size.height };
+      } catch {
+        return null;
+      }
+    },
+    async syncHealthReminderWindowState(foregroundVisible) {
+      await invoke("sync_health_reminder_window_state", { foregroundVisible });
     },
     async writeClipboard(text) {
       await writeText(text);

@@ -4,11 +4,13 @@ import { createTauriPlatformBridge } from "./platform";
 
 const {
   invoke,
+  readImage,
   writeText,
   isPermissionGranted,
   requestPermission,
 } = vi.hoisted(() => ({
   invoke: vi.fn(),
+  readImage: vi.fn(),
   writeText: vi.fn(),
   isPermissionGranted: vi.fn(),
   requestPermission: vi.fn(),
@@ -19,6 +21,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+  readImage,
   writeText,
 }));
 
@@ -58,6 +61,7 @@ function intervalRule(): HealthReminderRule {
 describe("createTauriPlatformBridge", () => {
   beforeEach(() => {
     invoke.mockReset();
+    readImage.mockReset();
     writeText.mockReset();
     isPermissionGranted.mockReset();
     requestPermission.mockReset();
@@ -136,6 +140,7 @@ describe("createTauriPlatformBridge", () => {
       rules: [intervalRule()],
       notificationsSentDelta: 1,
       notificationFailuresDelta: 0,
+      foregroundAlerts: [],
       runtimeError: null,
     };
     invoke.mockResolvedValue(snapshot);
@@ -144,6 +149,36 @@ describe("createTauriPlatformBridge", () => {
       createTauriPlatformBridge().takeHealthReminderRuntimeSnapshot(),
     ).resolves.toEqual(snapshot);
     expect(invoke).toHaveBeenCalledWith("take_health_reminder_runtime_snapshot");
+  });
+
+  it("读取系统剪贴板图片时返回 RGBA 与尺寸", async () => {
+    const rgba = new Uint8Array([1, 2, 3, 4]);
+    readImage.mockResolvedValue({
+      rgba: vi.fn(async () => rgba),
+      size: vi.fn(async () => ({ width: 1, height: 1 })),
+    });
+
+    await expect(createTauriPlatformBridge().readClipboardImage()).resolves.toEqual({
+      rgba,
+      width: 1,
+      height: 1,
+    });
+  });
+
+  it("系统剪贴板没有图片时返回 null", async () => {
+    readImage.mockRejectedValue(new Error("no image"));
+
+    await expect(createTauriPlatformBridge().readClipboardImage()).resolves.toBeNull();
+  });
+
+  it("同步前台可见状态到原生调度器", async () => {
+    invoke.mockResolvedValue(undefined);
+
+    await createTauriPlatformBridge().syncHealthReminderWindowState(true);
+
+    expect(invoke).toHaveBeenCalledWith("sync_health_reminder_window_state", {
+      foregroundVisible: true,
+    });
   });
 
   it("清除原生运行时错误", async () => {

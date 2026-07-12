@@ -17,9 +17,12 @@ function bridge(): PlatformBridge {
       rules: [],
       notificationsSentDelta: 0,
       notificationFailuresDelta: 0,
+      foregroundAlerts: [],
       runtimeError: null,
     })),
     clearHealthReminderRuntimeError: vi.fn(async () => undefined),
+    readClipboardImage: vi.fn(async () => null),
+    syncHealthReminderWindowState: vi.fn(async () => undefined),
     writeClipboard: vi.fn(async () => undefined),
   };
 }
