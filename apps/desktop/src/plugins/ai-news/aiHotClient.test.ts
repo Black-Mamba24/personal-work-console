@@ -150,6 +150,30 @@ describe("aiHotClient", () => {
     ]);
   });
 
+  it("跳过日历日期无效的每日资讯", async () => {
+    const result = await fetchDailyNews({
+      now: new Date("2026-03-02T02:30:00.000Z"),
+      transport: transport({
+        items: [
+          {
+            id: "invalid-calendar-date",
+            source: "异常来源",
+            title: "不存在的日期",
+            summary: "异常摘要",
+            permalink: "https://aihot.virxact.com/items/invalid-calendar-date",
+            publishedAt: "2026-02-30T01:00:00.000Z",
+            score: 88,
+          },
+        ],
+      }),
+    });
+
+    expect(result.groups).toEqual([
+      { label: "今天", dateKey: "2026-03-02", items: [] },
+      { label: "昨天", dateKey: "2026-03-01", items: [] },
+    ]);
+  });
+
   it("只返回 score 有限数字的 TOP2 id，并在并列时保持原顺序", () => {
     expect(
       getTopScoredIds([

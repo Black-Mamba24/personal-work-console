@@ -127,6 +127,11 @@ function readItems(payload: unknown): unknown[] {
   return items;
 }
 
+function isValidAiHotTimestamp(value: string): boolean {
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === value;
+}
+
 function decodeNewsItems(payload: unknown): AiNewsItem[] {
   return readItems(payload).flatMap((entry) => {
     const record = asRecord(entry);
@@ -139,7 +144,7 @@ function decodeNewsItems(payload: unknown): AiNewsItem[] {
       return [];
     }
 
-    if (Number.isNaN(new Date(publishedAt).getTime())) {
+    if (!isValidAiHotTimestamp(publishedAt)) {
       return [];
     }
 

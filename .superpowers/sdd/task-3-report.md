@@ -82,3 +82,28 @@ PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/b
 ```
 
 `git diff --check` 通过。修改仍限制在本任务拥有的两个 AIHot 客户端文件内。
+
+## Review 二次修复：严格校验 AIHot 每日时间戳
+
+### 问题
+
+`new Date(publishedAt).getTime()` 会接受并规范化 `2026-02-30T01:00:00.000Z` 这类不存在的日历日期，导致非法资讯被错误展示。
+
+### 修复
+
+- 新增 `isValidAiHotTimestamp`，要求时间戳可解析且 `new Date(value).toISOString() === value`。
+- 每日资讯解码遇到格式非法或日历日期非法的 `publishedAt` 时直接跳过。
+- 新增回归测试，验证 `2026-02-30T01:00:00.000Z` 不会进入当天分组。
+
+### 验证
+
+先运行新增回归测试，旧实现按预期失败：非法日期被规范化后进入 `2026-03-02` 的“今天”分组。
+
+修复后使用指定命令验证：
+
+```text
+Test Files  1 passed (1)
+Tests       9 passed (9)
+```
+
+`git diff --check` 通过；修改仍限制在 `aiHotClient.ts` 和 `aiHotClient.test.ts`，未触及其他授权外文件。
