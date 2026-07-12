@@ -210,6 +210,44 @@ describe("QrCodePlugin", () => {
     expect(readClipboardImage).toHaveBeenCalledTimes(1);
   });
 
+  it("解码区域内 Command+V 直接读取系统剪贴板图片", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "shortcut-result" });
+    const readClipboardImage = vi.fn(async () => ({
+      rgba: new Uint8Array(120 * 120 * 4),
+      width: 120,
+      height: 120,
+    }));
+    render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+    const pasteArea = screen.getByLabelText("二维码图片粘贴区域");
+    pasteArea.focus();
+    fireEvent.keyDown(pasteArea, { key: "v", metaKey: true });
+
+    expect(await screen.findByDisplayValue("shortcut-result")).toBeInTheDocument();
+    expect(screen.getByText("剪贴板图片")).toBeInTheDocument();
+    expect(readClipboardImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("Command+V 时系统剪贴板没有图片则保持当前结果", async () => {
+    decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "old-result" });
+    const readClipboardImage = vi.fn(async () => null);
+    render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "解码" }));
+    await userEvent.upload(
+      screen.getByLabelText("选择二维码图片"),
+      new File(["image"], "code.png", { type: "image/png" }),
+    );
+    const pasteArea = screen.getByLabelText("二维码图片粘贴区域");
+    pasteArea.focus();
+    fireEvent.keyDown(pasteArea, { key: "v", metaKey: true });
+
+    expect(screen.getByDisplayValue("old-result")).toBeInTheDocument();
+    expect(screen.getByText("code.png")).toBeInTheDocument();
+    expect(readClipboardImage).toHaveBeenCalledTimes(1);
+  });
+
   it("解码入口不承诺拖入且上传区域可聚焦", async () => {
     render(<QrCodePlugin platform={bridge()} />);
 

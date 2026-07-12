@@ -6,6 +6,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import type { PlatformBridge } from "../../app/platform";
 import {
@@ -282,6 +283,15 @@ export function QrCodePlugin({
     })();
   }
 
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (mode !== "decode" || !event.metaKey || event.key.toLowerCase() !== "v") {
+      return;
+    }
+
+    event.preventDefault();
+    void processClipboardImageFallback();
+  }
+
   function handleDragEnter(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     setDragActive(true);
@@ -305,7 +315,12 @@ export function QrCodePlugin({
   }
 
   return (
-    <div className="qr-plugin" data-testid="qr-plugin" onPaste={handlePaste}>
+    <div
+      className="qr-plugin"
+      data-testid="qr-plugin"
+      onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
+    >
       <div className="plugin-card__actions qr-plugin__actions">
         <div aria-label="二维码模式" className="qr-plugin__segmented">
           <button
