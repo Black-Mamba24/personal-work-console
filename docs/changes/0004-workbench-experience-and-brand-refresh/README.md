@@ -2,7 +2,7 @@
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
 - 父迭代：[Change 0003：文档迭代结构](../0003-document-iteration-structure/README.md)
-- 状态：spec 已获用户书面批准，实施计划已形成，尚未开始编码
+- 状态：已结束，作为 Change 0005 的父迭代参考
 - 类型：产品行为、插件交互、桌面品牌与可靠性修复
 
 ## 目标
@@ -51,4 +51,4 @@ spec 已获得用户书面批准，实施计划见：
 
 - [花生桌面工作台体验与品牌更新实施计划](superpowers/plans/workbench-experience-and-brand-refresh.md)
 
-当前尚未开始编码。
+本 change 已结束；后续新增需求通过新的 change 增量 PRD 记录。
