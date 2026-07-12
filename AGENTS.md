@@ -106,8 +106,8 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 - `docs/changes/0003-document-iteration-structure/superpowers/plans/document-iteration-migration.md`：文档迭代目录迁移实施计划。
 - `docs/changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md`：Change 0004 已确认的增量产品需求，仅作产品参考，不能替代已批准 spec。
 - `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md`：Change 0004 已批准的单一实施 spec。
-- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/plans/workbench-experience-and-brand-refresh.md`：Change 0004 单一分阶段实施计划；历史任务不得重做，继续执行剩余真实人工验收和收口任务。
-- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`：Change 0004 当前部分验收、已通过的原生生命周期证据与剩余风险；该 change 尚未完成。
+- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/plans/workbench-experience-and-brand-refresh.md`：Change 0004 单一分阶段实施计划与执行记录；历史任务不得重做。
+- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`：Change 0004 验收记录；该 change 已于 2026-07-12 用户验收通过。
 - `apps/`：未来的产品应用，桌面客户端应放在这里。
 - `packages/`：共享核心包，如插件协议、运行时、存储层、通知桥接和共享 UI 原语。
 - `prototypes/`：Demo 和视觉原型。正式代码不得从该目录导入。

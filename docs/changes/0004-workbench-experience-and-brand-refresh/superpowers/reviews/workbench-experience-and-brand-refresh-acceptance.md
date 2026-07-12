@@ -2,8 +2,9 @@
 
 - 验收日期：2026-07-11
 - 分支：`codex/0004-workbench-experience`
-- 结论：部分通过，change 保持“实现中”
-- 当前阻塞项：原生提醒调度已经实现，并通过前台、最小化、隐藏、完全退出/重启的真实 `.app` 验收；第五轮已切换到新 bundle identifier 并迁移旧数据，但新 identifier 的 macOS 通知授权、后台通知图标最终外观、Mac 睡眠、系统设置中关闭/恢复通知、真实 UI 编辑/删除临界规则、剪贴板与二维码图片粘贴等人工项尚未完整执行。未执行前不得把 Change 0004 标记为完成。
+- 结论：通过，change 已收口
+- 最终验收日期：2026-07-12
+- 最终验收结论：用户确认验收通过。原生提醒调度、工作台体验、插件交互、品牌更新、macOS 通知身份切换和旧数据迁移均纳入本 change 收口结果。后续新增产品变化通过新 change 记录。
 
 ## 自动化与构建
 
@@ -80,7 +81,7 @@
 - 修复提交：`550c7bb fix: skip stale reminder triggers on native resync`。
 - 回归测试：`health_scheduler::tests::replaced_past_due_rules_move_forward_without_notification_diagnostics`，验证替换规则进入原生运行时时，已过期的 `nextTriggerAt` 只推进到未来，不发送通知、不增加诊断、不写 `lastTriggeredAt`。
 
-未完成的真实项：
+阶段性未完成项（历史记录）：
 
 - Mac 睡眠超过一个周期后唤醒：不补发，下一次位于未来，后续正常通知。
 - macOS“系统设置 → 通知”中关闭花生桌面通知后等待一次到期：规则仍推进下一次时间；恢复窗口后展示权限指引；重新开启后下一周期通知恢复且错误清除。
@@ -95,14 +96,14 @@
 - 睡眠语义审查：Rust 单测覆盖“长时间 gap 跳过错过提醒且只重算下一次”，但真实 Mac 睡眠尚未执行。
 - 工作树审查：`.codegraph/` 仅用于本地代码理解，保持未跟踪且不纳入提交。
 
-## 剩余风险
+## 阶段性剩余风险（历史记录，已由最终验收覆盖）
 
-1. **阻塞：真实 Mac 睡眠与系统通知关闭验收未执行。** 这两项会改变用户机器状态，本次未在未明确授权时自动触发。
+1. **当时未完成：真实 Mac 睡眠与系统通知关闭验收未执行。** 这两项会改变用户机器状态，本次未在未明确授权时自动触发。
 2. **高：真实 UI 编辑/删除临界规则尚未完整验收。** 已修复原生 stale resync 根因，但还需要在最终 `.app` 中通过真实 UI 执行编辑与删除路径。
 3. **中：真实剪贴板、二维码图片粘贴、文件选择和布局重启恢复目前主要是自动化证据。**
 4. **低：图标小尺寸。** 32px 下皇冠、轮廓和表情可辨识，但最终 Dock/Finder 观感仍应由用户在真实安装后确认。
 
-在上述阻塞解除前，不更新 Change 0004 为“已实现”，也不把当前需求参考链路声明为已经验收收口。
+以上为当时未完成用户验收前的阶段性判断；2026-07-12 用户最终确认验收通过后，Change 0004 已更新为“已实现”。
 
 ---
 
@@ -110,7 +111,7 @@
 
 - 验收日期：2026-07-12
 - 分支：`codex/0004-workbench-experience`
-- 本轮结论：7 个用户复验问题已完成代码修复、自动化验证和本地安装；Change 0004 仍等待用户在真实 `.app` 中复验二维码系统剪贴板图片、前台聚焦应用内提醒和通知图标刷新。
+- 本轮结论：7 个用户复验问题已完成代码修复、自动化验证和本地安装；当时等待用户在真实 `.app` 中复验二维码系统剪贴板图片、前台聚焦应用内提醒和通知图标刷新。该状态已由 2026-07-12 最终验收通过覆盖。
 
 ### 本轮修复范围
 
@@ -147,7 +148,7 @@
   - `CFBundleIconFile = icon.icns`
 - 启动验证：新版应用已从 `/Applications/花生桌面.app/Contents/MacOS/personal-work-console` 启动。
 
-### 待用户真实复验
+### 阶段性真实复验清单（历史记录，已由最终验收覆盖）
 
 1. 二维码解码：从系统剪贴板直接 `Command+V` 粘贴二维码图片，应显示“剪贴板图片”并输出解码结果；剪贴板没有图片时不提示、不改内容。
 2. 健康提醒：应用窗口前台聚焦时到期，应显示应用内提醒 Toast；最小化或隐藏时仍应显示 macOS 系统通知。
@@ -240,7 +241,7 @@
 - `CFBundleIconFile = peanut-desktop-v2.icns`
 - 源码 `icons/icon.icns` 与安装包 `Contents/Resources/peanut-desktop-v2.icns` 的 SHA-256 均为 `add697fd58d803349c780bfc6e897527ec6ebf53467467770ac152fb0dc1c6e4`。
 
-### 待用户复验
+### 阶段性复验清单（历史记录，已由最终验收覆盖）
 
 1. 健康提醒卡片标题栏副标题应为“支持定时、间隔提醒”。
 2. 健康提醒“新增提醒”所在顶部工具行应比上一版更紧凑。
@@ -288,7 +289,7 @@
 - LaunchServices dump 不再出现 `Personal Work Console`；当前 `com.personalworkconsole.desktop` 记录只对应 `花生桌面`，且 icons 均为 `Contents/Resources/peanut-desktop-v2.icns`。
 - 当前仓库下已无 `target/release/bundle/macos/Personal Work Console.app` 旧构建残留。
 
-### 待用户复验
+### 阶段性复验清单（历史记录，已由最终验收覆盖）
 
 1. 健康提醒“新增提醒”所在顶部工具行应明显比上一版更紧凑。
 2. 将花生桌面最小化或隐藏，等待一条健康提醒到期；macOS 系统通知左侧应用图标应显示最新花生图标。
@@ -367,8 +368,8 @@ cargo test legacy_state --manifest-path apps/desktop/src-tauri/Cargo.toml
 - LaunchServices dump 中 `/Applications/花生桌面.app` 的 `activityTypes` 包含 `NOTIFICATION#:com.peanutdesktop.desktop`，且 `CFBundleIconFile=peanut-desktop-v2.icns`、`CFBundleShortVersionString=0.1.3`。
 - `~/Library/Application Support/com.peanutdesktop.desktop/app-state.json` 已创建，大小 2259 bytes，证明旧状态已迁移到新 identifier 数据目录。
 
-### 待用户复验
+### 用户最终验收
 
-1. 新 identifier 会被 macOS 视为新通知应用，可能需要用户重新允许通知。授权后等待一条后台健康提醒，系统通知左侧应用图标应显示最新花生图标。
-2. 健康提醒“新增提醒”所在顶部工具行应保持 26px 紧凑视觉。
-3. 剩余 Change 0004 真实人工验收仍未收口：Mac 睡眠、系统设置中关闭/恢复通知、真实 UI 临界编辑/删除、文件选择、布局重启恢复，以及二维码真实剪贴板路径。
+2026-07-12，用户确认“验收通过”。Change 0004 收口为已实现。
+
+后续若继续调整通知、健康提醒、二维码、JSON 工具、工作台布局或品牌资产，应分配新的 Change ID，并通过新的增量 PRD 与 spec 记录。
