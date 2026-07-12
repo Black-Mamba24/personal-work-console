@@ -2,7 +2,7 @@
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
 - 父迭代：[Change 0003：文档迭代结构](../0003-document-iteration-structure/README.md)
-- 状态：实现中；第三轮验收修复已构建并安装，待用户目视确认后台通知图标和剩余真实 UI 人工验收
+- 状态：实现中；第四轮验收修复已构建并安装，待用户目视确认后台通知图标和剩余真实 UI 人工验收
 - 类型：产品行为、插件交互、桌面品牌与可靠性修复
 
 ## 目标
@@ -52,6 +52,6 @@ spec 已获得用户书面批准，实施计划见：
 - [花生桌面工作台体验与品牌更新实施计划](superpowers/plans/workbench-experience-and-brand-refresh.md)
 - [Change 0004 部分验收与阻塞记录](superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
 
-当前已完成卡片级锁定、插件交互修复、原生提醒调度、通知运行时快照同步，以及“花生桌面”品牌更新。真实打包应用已通过前台、最小化、隐藏、完全退出和重启不补发验收。第三轮验收修复已把健康提醒标题栏副标题固定为“支持定时、间隔提醒”，收紧健康提醒顶部工具行，并在 macOS 后台通知发送时显式使用 bundle 内 `peanut-desktop-v2.icns` 作为 app icon。
+当前已完成卡片级锁定、插件交互修复、原生提醒调度、通知运行时快照同步，以及“花生桌面”品牌更新。真实打包应用已通过前台、最小化、隐藏、完全退出和重启不补发验收。第四轮验收修复已把健康提醒顶部工具行压缩为 26px 紧凑高度，并清理同一 bundle identifier 下旧 `Personal Work Console.app` 对 macOS 通知图标的 LaunchServices 污染；当前安装包和系统注册均指向 `peanut-desktop-v2.icns`。
 
 本 change 仍保持“实现中”：Mac 睡眠、系统设置中关闭/恢复通知、真实 UI 临界编辑/删除、文件选择、布局重启恢复和后台通知图标最终外观尚未完整人工验收，不得标记为完成。

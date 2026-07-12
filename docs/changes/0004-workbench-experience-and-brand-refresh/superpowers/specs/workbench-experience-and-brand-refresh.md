@@ -782,3 +782,61 @@ Rust 调度器继续是健康提醒到期检查和后台系统通知的唯一发
 - 通知图标修复聚焦真实根因，不通过更换 identifier 破坏用户数据和权限。
 - UI 调整只作用于健康提醒，不影响 JSON、二维码或工作台全局按钮。
 - 实现不改变提醒调度、前台提醒、睡眠和退出边界。
+
+## 20. 2026-07-12 第四轮验收修复技术规格
+
+### 20.1 问题与证据
+
+- 用户复验后，macOS 非聚焦系统通知图标仍显示旧图标，说明第三轮只改通知发送路径仍未闭环。
+- 本机证据显示，`mdfind "kMDItemCFBundleIdentifier == 'com.personalworkconsole.desktop'"` 同时返回 `/Applications/花生桌面.app` 和 `/Applications/Personal Work Console.app`。
+- LaunchServices dump 中同一 identifier 下存在多条旧 `Personal Work Console` 记录，旧记录的 `CFBundleIconFile=icon.icns`，且 activity 包含 `NOTIFICATION#:com.personalworkconsole.desktop`。
+- 因此当前直接根因不是健康提醒调度代码，而是同一 bundle identifier 下保留了旧品牌 app 和旧构建产物，导致 macOS 通知身份仍可能取旧图标缓存。
+- 健康提醒顶部工具行第三轮只从 36px 收到 32px，视觉变化不足，用户复验认为仍未压缩。
+
+### 20.2 范围与非目标
+
+范围：健康提醒顶部工具行 CSS、macOS 本地安装清理流程、验收文档。
+
+非目标：
+
+- 不更换 bundle identifier。
+- 不清空用户数据、通知权限或系统通知设置。
+- 不继续修改健康提醒通知发送业务代码。
+- 不全局压缩所有按钮高度。
+- 不要求用户手动清理 LaunchServices 缓存。
+
+### 20.3 健康提醒工具行
+
+健康提醒顶部工具行必须使用明确的紧凑尺寸：
+
+- `.health-reminder__toolbar` 设置 `min-height: 26px`，`padding-bottom: 0`。
+- `.health-reminder__toolbar .secondary-button` 设置 `height: 26px`、`min-height: 26px`、`padding: 0 10px`。
+- 健康提醒内容内部垂直间距从 12/10px 收紧到 8px。
+- 调整只作用于健康提醒插件，不影响全局 `.secondary-button`。
+
+### 20.4 macOS 本地安装清理
+
+保持 Tauri identifier 为 `com.personalworkconsole.desktop`。为了在保留数据目录和通知权限身份的前提下完成品牌更名，本地安装流程必须保证同一 identifier 下只保留当前品牌 app：
+
+1. 安装前退出当前运行的 `com.personalworkconsole.desktop` 应用。
+2. 若 `/Applications/Personal Work Console.app` 存在，先注销 LaunchServices，再移动为 `Personal Work Console <timestamp>.app.disabled`；不得直接清空用户数据。保留 `.app` 后缀的废纸篓项目仍可能被 LaunchServices 识别为旧 app，因此必须去掉可识别的 `.app` bundle 后缀。
+3. 删除当前仓库 release bundle 目录下残留的 `Personal Work Console.app` 旧构建产物，并注销其 LaunchServices 记录。
+4. 覆盖安装 `/Applications/花生桌面.app`。
+5. 对 `/Applications/花生桌面.app` 执行 LaunchServices 重新注册。
+6. 重启 NotificationCenter，让通知图标缓存重新读取当前 app 身份。
+
+### 20.5 测试与验收
+
+- Workbench 测试必须覆盖健康提醒工具行 CSS 的 26px 紧凑约束。
+- 本地安装脚本必须通过 shell 语法检查。
+- 安装后必须验证：
+  - `/Applications/花生桌面.app/Contents/Info.plist` 中 `CFBundleIconFile=peanut-desktop-v2.icns`。
+  - `mdfind "kMDItemCFBundleIdentifier == 'com.personalworkconsole.desktop'"` 不再返回 `/Applications/Personal Work Console.app`。
+  - LaunchServices dump 中 `/Applications/Personal Work Console.app` 旧记录不再作为当前安装候选出现。
+  - 最小化或隐藏应用等待一次健康提醒，系统通知图标由用户目视确认。
+
+### 20.6 自审结论
+
+- 第三轮“只改发送路径”的假设已被本机证据修正，本轮处理 bundle 身份污染这个更底层原因。
+- 不通过更换 identifier 破坏旧数据目录和已有通知权限身份。
+- 安装清理只处理旧品牌 app 与构建残留，不清理系统通知权限、应用数据或用户规则。

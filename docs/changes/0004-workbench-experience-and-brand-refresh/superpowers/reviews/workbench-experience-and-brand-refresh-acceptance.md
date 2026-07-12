@@ -245,3 +245,50 @@
 1. 健康提醒卡片标题栏副标题应为“支持定时、间隔提醒”。
 2. 健康提醒“新增提醒”所在顶部工具行应比上一版更紧凑。
 3. 将花生桌面最小化或隐藏，等待一条健康提醒到期；macOS 系统通知左侧应用图标应显示最新花生图标。
+
+---
+
+## 2026-07-12 第四轮验收修复记录
+
+- 分支：`codex/0004-workbench-experience`
+- 安装版本：`0.1.2`
+- 本轮结论：健康提醒顶部工具行已用 26px 紧凑约束重做；macOS 通知图标问题已定位为同一 bundle identifier 下旧品牌 app 的 LaunchServices 污染，并完成旧身份清理、release 构建、本地安装和注册验证。通知横幅最终视觉仍需用户在下一条后台提醒出现时目视确认。
+
+### 根因与修复
+
+1. 第三轮对通知发送路径的修复没有闭环。重新从本机状态排查后发现，`com.personalworkconsole.desktop` 同时注册了 `/Applications/花生桌面.app`、`/Applications/Personal Work Console.app` 和旧构建产物，旧记录仍使用 `CFBundleIconFile=icon.icns` 且包含 `NOTIFICATION#:com.personalworkconsole.desktop`。
+2. 旧 app 与新 app 共用同一 identifier，macOS 通知中心可能继续从旧 LaunchServices 记录取图标。继续修改健康提醒发送代码不是根因修复。
+3. 新增 `scripts/install-local-macos.sh`：安装前退出当前 app，注销旧品牌 app，把 `/Applications/Personal Work Console.app` 移动为 `.app.disabled`，删除当前仓库旧构建产物，覆盖安装 `/Applications/花生桌面.app`，重建并垃圾回收 LaunchServices 用户/本地索引，重新注册新版 app，并重启 NotificationCenter。
+4. 发现保留 `.app` 后缀移动到废纸篓仍会被 LaunchServices 识别为 app，因此脚本最终使用 `.app.disabled` 后缀，避免旧 bundle 再次参与注册。
+5. 健康提醒顶部工具行第三轮只收紧到 `32px`，视觉变化不足。本轮改为明确的 26px：`.health-reminder__toolbar { min-height: 26px; padding-bottom: 0; }`，工具行按钮 `height/min-height: 26px`，并把健康提醒内部 gap 收到 8px。
+
+### 自动化与构建
+
+以下命令均在第四轮修改后重新执行：
+
+- Workbench 目标测试：1 项通过，覆盖“健康提醒顶部工具行使用紧凑高度”。
+- 共享包测试：3 个测试文件、29 项测试通过。
+- `apps/desktop` 全量测试：10 个测试文件、105 项测试通过。
+- TypeScript `tsc --noEmit`：exit 0。
+- Vite build：exit 0，1889 个模块完成转换。
+- Rust：19 项测试通过。
+- `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`：exit 0。
+- Tauri release app build：exit 0，生成 `apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app`。
+- `bash -n scripts/install-local-macos.sh` 和 `test -x scripts/install-local-macos.sh`：exit 0。
+
+### 安装与系统注册验证
+
+- 安装路径：`/Applications/花生桌面.app`
+- 运行进程来自：`/Applications/花生桌面.app/Contents/MacOS/personal-work-console`
+- `Info.plist`：
+  - `CFBundleShortVersionString = 0.1.2`
+  - `CFBundleIdentifier = com.personalworkconsole.desktop`
+  - `CFBundleIconFile = peanut-desktop-v2.icns`
+- `mdfind "kMDItemCFBundleIdentifier == 'com.personalworkconsole.desktop'"` 只返回 `/Applications/花生桌面.app`。
+- LaunchServices dump 不再出现 `Personal Work Console`；当前 `com.personalworkconsole.desktop` 记录只对应 `花生桌面`，且 icons 均为 `Contents/Resources/peanut-desktop-v2.icns`。
+- 当前仓库下已无 `target/release/bundle/macos/Personal Work Console.app` 旧构建残留。
+
+### 待用户复验
+
+1. 健康提醒“新增提醒”所在顶部工具行应明显比上一版更紧凑。
+2. 将花生桌面最小化或隐藏，等待一条健康提醒到期；macOS 系统通知左侧应用图标应显示最新花生图标。

@@ -3076,3 +3076,73 @@ Expected: PASS。
 - [x] **Step 5: 全量验证、构建、安装和记录**
 
 运行完整前端、共享包、TypeScript、Vite、Rust、`cargo check` 和 Tauri app build。覆盖安装 `/Applications/花生桌面.app`，验证 `Info.plist` 和资源哈希；启动后用真实后台健康提醒复验通知发送路径，最终图标外观由用户目视确认。
+
+## Task 13: 第四轮验收修复
+
+**Goal:** 修复健康提醒顶部工具行仍偏高，以及 macOS 后台通知图标被旧 `Personal Work Console.app` 同 identifier 注册污染的问题。
+
+**Architecture:** 保持产品代码中的提醒调度和 bundle identifier 不变；UI 只压缩健康提醒局部 CSS；通知图标通过本地安装清理保证同一 identifier 下不再保留旧品牌 app。
+
+**Dependencies:** Task 12 已完成，当前安装包版本仍为 `0.1.2`，bundle 资源 `peanut-desktop-v2.icns` 已存在。
+
+**Stop condition:** 如果必须更换 bundle identifier、清空通知权限、清空用户数据或删除非本项目 app，停止并重新评审。
+
+- [x] **Step 1: 定位通知图标根因**
+
+检查 `/Applications` 与 LaunchServices：
+
+```bash
+mdfind "kMDItemCFBundleIdentifier == 'com.personalworkconsole.desktop'"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | rg -n -C 8 "com\\.personalworkconsole\\.desktop|Personal Work Console|花生桌面"
+```
+
+Expected: 发现 `/Applications/Personal Work Console.app` 与旧构建产物仍使用同一 identifier 和旧 `icon.icns`。
+
+- [x] **Step 2: 写健康提醒工具行 RED 测试**
+
+在 `WorkbenchPage.test.tsx` 中增加静态 CSS 回归测试，要求 `.health-reminder__toolbar` 和其中 `.secondary-button` 使用 26px 紧凑高度。
+
+Run:
+
+```bash
+node - <<'NODE'
+const { readFileSync } = require('fs');
+const css = readFileSync('apps/desktop/src/app/app.css', 'utf8');
+const toolbar = /\.health-reminder__toolbar\s*{[^}]*min-height:\s*26px;[^}]*padding-bottom:\s*0;/s;
+const button = /\.health-reminder__toolbar \.secondary-button\s*{[^}]*height:\s*26px;[^}]*min-height:\s*26px;[^}]*padding:\s*0 10px;/s;
+if (!toolbar.test(css) || !button.test(css)) process.exit(1);
+NODE
+```
+
+Expected: FAIL；旧 CSS 只有 `min-height: 32px` 和 `padding-bottom: 4px`。
+
+- [x] **Step 3: 实现健康提醒工具行 26px 紧凑高度**
+
+只修改 `app.css` 中 `.health-reminder`、`.health-reminder__toolbar`、`.health-reminder__toolbar .secondary-button` 和 `.health-reminder__section`。
+
+Run: 同 Step 2。
+
+Expected: PASS。
+
+- [x] **Step 4: 添加 macOS 本地安装清理脚本**
+
+新增 `scripts/install-local-macos.sh`，职责：
+
+- 退出当前 `com.personalworkconsole.desktop` app。
+- 将 `/Applications/Personal Work Console.app` 注销后移动为 `.app.disabled`，避免继续被系统识别为 app bundle。
+- 删除仓库 release bundle 目录下残留的 `Personal Work Console.app`。
+- 覆盖安装 `/Applications/花生桌面.app`。
+- 重新注册 LaunchServices，重启 NotificationCenter，并打开新版 app。
+
+Run:
+
+```bash
+test -x scripts/install-local-macos.sh
+bash -n scripts/install-local-macos.sh
+```
+
+Expected: PASS。
+
+- [x] **Step 5: 全量验证、构建、安装和记录**
+
+运行 Workbench 测试、前端全量测试、共享包测试、TypeScript、Vite、Rust 测试、`cargo check` 和 Tauri release build。执行 `scripts/install-local-macos.sh` 安装到 `/Applications` 后验证旧 app 不再出现在 `mdfind` 结果中，并记录第四轮验收结果。

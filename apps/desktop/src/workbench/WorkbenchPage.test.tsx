@@ -465,6 +465,11 @@ describe("WorkbenchPage", () => {
     expect(appCss).toContain("max-width: calc(100vw - 48px)");
   });
 
+  it("健康提醒顶部工具行使用紧凑高度", () => {
+    expect(appCss).toMatch(/\.health-reminder__toolbar\s*{[^}]*min-height:\s*26px;[^}]*padding-bottom:\s*0;/s);
+    expect(appCss).toMatch(/\.health-reminder__toolbar \.secondary-button\s*{[^}]*height:\s*26px;[^}]*min-height:\s*26px;[^}]*padding:\s*0 10px;/s);
+  });
+
   it("同步窗口前台可见状态到原生调度器", async () => {
     const syncHealthReminderWindowState = vi.fn(async () => undefined);
     const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);

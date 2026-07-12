@@ -694,7 +694,7 @@ code {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .health-reminder__permission strong {
@@ -727,21 +727,25 @@ code {
 }
 
 .health-reminder__toolbar {
-  padding-bottom: 4px;
+  min-height: 26px;
+  padding-bottom: 0;
   color: #4b514d;
   font-size: 12px;
   line-height: 16px;
 }
 
 .health-reminder__toolbar .secondary-button {
-  min-height: 32px;
-  padding: 0 12px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
 }
 
 .health-reminder__section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .health-reminder__checkbox {
