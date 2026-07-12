@@ -18,7 +18,7 @@ PRD 用于表达产品需求，不直接指导 Codex 编写代码。“增量”
 4. [Change 0004：工作台体验与品牌更新](changes/0004-workbench-experience-and-brand-refresh/README.md)
    - 父迭代：`0003-document-iteration-structure`
    - 状态：已结束；当前全量需求基线仍为 Change 0003，0004 作为后续增量需求参考
-5. [Change 0005：AI 资讯插件与 README 更新](changes/0005-ai-news-plugin-and-readme-refresh/README.md)
+5. [Change 0005：AI资讯插件与 README 更新](changes/0005-ai-news-plugin-and-readme-refresh/README.md)
    - 父迭代：`0004-workbench-experience-and-brand-refresh`
    - 状态：PRD 与 spec 草案已形成，待用户审阅确认后进入实施计划
 

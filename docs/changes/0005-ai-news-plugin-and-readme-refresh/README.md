@@ -1,4 +1,4 @@
-# Change 0005：AI 资讯插件与 README 更新
+# Change 0005：AI资讯插件与 README 更新
 
 - Change ID：`0005-ai-news-plugin-and-readme-refresh`
 - 父迭代：[Change 0004：工作台体验与品牌更新](../0004-workbench-experience-and-brand-refresh/README.md)
@@ -7,14 +7,14 @@
 
 ## 目标
 
-在不改动既有三个插件行为的前提下，为花生桌面增加一个内置 `AI 资讯` 插件，并重写根 README，让新开发者可以理解本地启动方式和当前支持的插件能力。
+在不改动既有三个插件行为的前提下，为花生桌面增加一个内置 `AI资讯` 插件，并重写根 README，让新开发者可以理解本地启动方式和当前支持的插件能力。
 
 ## 当前范围
 
 - 重写根 `README.md`，介绍本地启动、测试、构建方式，以及当前目录结构。
-- 在 README 中列出当前支持插件及其功能：健康提醒、JSON 工具、二维码生成器、AI 资讯。
-- 新增 `AI 资讯` 内置插件。
-- `AI 资讯` 包含 `每日资讯` 和 `热点资讯` 两个 Tab。
+- 在 README 中列出当前支持插件及其功能：健康提醒、JSON 工具、二维码生成器、AI资讯。
+- 新增 `AI资讯` 内置插件。
+- `AI资讯` 包含 `每日资讯` 和 `热点资讯` 两个 Tab。
 - `每日资讯` 读取 AIHot 精选条目，按北京时间展示今天和昨天的资讯。
 - `热点资讯` 读取 AIHot 当前热点，超过 10 条时做插件内本地分页。
 - 插件已添加到工作台时，软件启动刷新一次，并每 5 分钟自动刷新；插件处于可添加状态时不刷新。
@@ -23,7 +23,7 @@
 
 ## 当前已确认决策
 
-- `AI 资讯` 是内置插件，不是插件市场、远程插件包或账号能力。
+- `AI资讯` 是内置插件，不是插件市场、远程插件包或账号能力。
 - 每日资讯使用 `GET /api/public/items?mode=selected`，不使用 `/daily` 日报接口。
 - 每日资讯的“今天/昨天”按 `Asia/Shanghai` 日期边界判断。
 - 当天和昨天全部每日资讯中，按 `score` 取 TOP2，标题加粗展示；不再使用“收藏数”字段。
@@ -42,6 +42,6 @@
 
 当前技术规格草案：
 
-- [AI 资讯插件与 README 更新技术规格](superpowers/specs/ai-news-plugin-and-readme-refresh.md)
+- [AI资讯插件与 README 更新技术规格](superpowers/specs/ai-news-plugin-and-readme-refresh.md)
 
 spec 草案需要用户审阅确认后，才能进入 `superpowers/plans/` 编写实施计划并开始代码修改。
