@@ -152,3 +152,53 @@
 1. 二维码解码：从系统剪贴板直接 `Command+V` 粘贴二维码图片，应显示“剪贴板图片”并输出解码结果；剪贴板没有图片时不提示、不改内容。
 2. 健康提醒：应用窗口前台聚焦时到期，应显示应用内提醒 Toast；最小化或隐藏时仍应显示 macOS 系统通知。
 3. 通知图标：macOS 通知中的应用图标应刷新为最新花生图标。
+
+---
+
+## 2026-07-12 第二轮验收修复记录
+
+- 分支：`codex/0004-workbench-experience`
+- 安装版本：`0.1.2`
+- 本轮结论：入口文案、前台提醒窄条和二维码真实系统剪贴板粘贴已在安装包中通过；通知 bundle 图标已改用版本化资源并完成产物验证，仍需用户目视确认通知中心不再显示旧图标。
+
+### 根因与修复
+
+1. 二维码入口文案删除“拖入”，最终显示“粘贴或选择 PNG/JPEG 图片”；已有拖拽代码不作为本轮承诺或验收项。
+2. 前台 Toast 原本没有宽度约束，标题与文案均为单字符时按内容收缩成窄条。现在增加“健康提醒”上下文、`280–360px` 稳定宽度、窗口最大宽度和长文本换行。
+3. `0.1.1` 源码与安装包 `icon.icns` 哈希一致，但旧资源名仍被 macOS 缓存。`0.1.2` 保持 identifier 不变，把 `CFBundleIconFile` 改为 `peanut-desktop-v2.icns`，同时把当前图标以该名称打入 Resources。
+4. 第一轮二维码修复只覆盖了 `paste` 事件无图片项的情况。真实 `.app` 复验发现：即使上传区获得焦点，macOS WebView 也不会始终向普通容器派发 `paste`。最终实现同时覆盖：
+   - 插件内 `Command+V` 的 `keydown` 直接读取系统剪贴板图片。
+   - 菜单粘贴或浏览器 `paste` 事件优先读取系统 RGBA，失败后才使用 PNG/JPEG 浏览器文件。
+   - TIFF 等非 PNG/JPEG 浏览器项不会抢先触发文件类型错误。
+   - 系统剪贴板无图片时保持当前预览、结果和错误不变。
+
+### 自动化与构建
+
+以下命令均在提交 `f00ca7f fix: handle QR paste shortcut directly` 后重新执行：
+
+- `packages/plugin-contract`：1 个测试文件、3 项测试通过。
+- `packages/storage`：1 个测试文件、9 项测试通过。
+- `packages/workbench-core`：1 个测试文件、17 项测试通过。
+- `apps/desktop`：10 个测试文件、104 项测试通过。
+- TypeScript `tsc --noEmit`：exit 0。
+- Vite `8.1.4` build：exit 0，1842 个模块完成转换。
+- Rust：18 项测试通过；`cargo check` exit 0。
+- Tauri release app build：exit 0，生成 `apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app`。
+- 独立只读代码审查：无 Critical 或 Important 问题；唯一 Minor 是前台提醒测试标题和文案都使用“2”，已改为不同短字符串并分别断言。
+
+### 安装产物
+
+- 安装路径：`/Applications/花生桌面.app`
+- 运行进程来自：`/Applications/花生桌面.app/Contents/MacOS/personal-work-console`
+- `CFBundleShortVersionString = 0.1.2`
+- `CFBundleVersion = 0.1.2`
+- `CFBundleIdentifier = com.personalworkconsole.desktop`
+- `CFBundleIconFile = peanut-desktop-v2.icns`
+- 源码 `icons/icon.icns` 与安装包 `Contents/Resources/peanut-desktop-v2.icns` 的 SHA-256 均为 `add697fd58d803349c780bfc6e897527ec6ebf53467467770ac152fb0dc1c6e4`。
+
+### 真实 `.app` 验收
+
+1. 前台提醒：应用保持前台聚焦，两条 1 分钟规则在 `12:13:43` 到期；辅助功能树出现第二个“健康提醒”卡片，并包含测试标题“2”和文案“2”。
+2. 二维码入口：解码模式辅助功能树只显示“粘贴或选择 PNG/JPEG 图片”，不显示“拖入”。
+3. 二维码系统剪贴板：生成内容为 `peanut-clipboard-ok-20260712` 的真实二维码 PNG，通过 macOS 剪贴板同时暴露 PNG、JPEG、TIFF 等格式；解码区域获得焦点并执行 `Command+V` 后，安装包显示“剪贴板图片”，解码结果为 `peanut-clipboard-ok-20260712`。
+4. 通知图标：安装产物和 bundle 注册信息已完成验证；通知中心最终视觉仍需用户在下一条后台提醒出现时确认。
