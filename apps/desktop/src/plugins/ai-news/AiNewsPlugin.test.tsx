@@ -228,6 +228,8 @@ describe("AiNewsPlugin", () => {
     await userEvent.click(screen.getByRole("button", { name: "热点资讯" }));
 
     expect(screen.getByRole("link", { name: "无效时间热点" })).toBeInTheDocument();
+    expect(screen.getByText("AIHot · 1 个来源")).toBeInTheDocument();
+    expect(screen.queryByText("AIHot ·  · 1 个来源")).not.toBeInTheDocument();
   });
 
   it("热点资讯超过 10 条时支持上一页和下一页", async () => {

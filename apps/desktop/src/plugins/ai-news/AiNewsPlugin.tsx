@@ -234,17 +234,20 @@ function HotNewsView({
       {state.data && items.length === 0 ? <p className="ai-news__empty">暂无资讯</p> : null}
       {items.length > 0 ? (
         <ul className="ai-news__list">
-          {items.map((item) => (
-            <li className="ai-news__item" key={item.id}>
-              <p className="ai-news__meta">
-                {item.source}
-                {item.publishedAt ? ` · ${formatShanghaiTime(item.publishedAt)}` : ""}
-                {` · ${item.sourceCount} 个来源`}
-              </p>
-              <a href={item.permalink} rel="noreferrer" target="_blank">{item.title}</a>
-              {item.summary ? <p className="ai-news__summary">{item.summary}</p> : null}
-            </li>
-          ))}
+          {items.map((item) => {
+            const publishedAt = formatShanghaiTime(item.publishedAt);
+            return (
+              <li className="ai-news__item" key={item.id}>
+                <p className="ai-news__meta">
+                  {item.source}
+                  {publishedAt ? ` · ${publishedAt}` : ""}
+                  {` · ${item.sourceCount} 个来源`}
+                </p>
+                <a href={item.permalink} rel="noreferrer" target="_blank">{item.title}</a>
+                {item.summary ? <p className="ai-news__summary">{item.summary}</p> : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {state.data && state.data.length > HOT_PAGE_SIZE ? (
