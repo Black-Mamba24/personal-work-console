@@ -333,7 +333,7 @@ interface PlatformBridge {
 ### 9.2 插件内 Toast
 
 - Toast 状态保留在 `JsonToolsPlugin` 内，不复用 Workbench 全局 Toast。
-- Toast 定位在插件内容区右上角，采用绝对定位或等效浮层，不参与布局计算。
+- Toast 定位在插件内容区右上角，采用绝对定位，不参与布局计算。
 - 成功 Toast 约 2 秒消失，复制失败 Toast 约 3 秒消失。
 - 每次新操作清除旧计时器，只保留最新 Toast。
 - 为异步剪贴板操作分配递增序号；较早操作晚返回时，不得覆盖较新的 Toast。

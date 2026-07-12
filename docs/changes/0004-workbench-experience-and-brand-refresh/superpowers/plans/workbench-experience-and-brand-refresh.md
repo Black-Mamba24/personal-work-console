@@ -2262,8 +2262,567 @@ git commit -m "docs: record 0004 acceptance"
 
 ---
 
+### Task 10: 2026-07-12 验收修复
+
+**Files:**
+- Modify: `apps/desktop/src/app/platform.ts`
+- Modify: `apps/desktop/src/app/platform.test.ts`
+- Modify: `apps/desktop/src/plugins/qr/QrCodePlugin.tsx`
+- Modify: `apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx`
+- Modify: `apps/desktop/src-tauri/capabilities/default.json`
+- Modify: `apps/desktop/src-tauri/src/health_scheduler.rs`
+- Modify: `apps/desktop/src-tauri/src/lib.rs`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.tsx`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
+- Modify: `apps/desktop/src/workbench/PluginDrawer.tsx`
+- Create/Modify: `apps/desktop/src/workbench/PluginDrawer.test.tsx`（如不存在则创建）
+- Modify: `apps/desktop/src/app/app.css`
+- Modify: `apps/desktop/src-tauri/tauri.conf.json`
+- Modify: `apps/desktop/package.json`
+- Modify: `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`
+
+**Interfaces:**
+- Consumes: Task 7B 已完成的 `syncHealthReminderRules`、`takeHealthReminderRuntimeSnapshot` 和原生调度线程。
+- Produces: `ClipboardImageData`、`PlatformBridge.readClipboardImage()`、`HealthReminderForegroundAlert`、`PlatformBridge.syncHealthReminderWindowState(foregroundVisible)`。
+- Produces: 插件库两态 UI、明显打开锁图标、前台应用内健康提醒、二维码真实系统剪贴板图片粘贴。
+
+- [ ] **Step 1: 为平台桥接写失败测试**
+
+在 `apps/desktop/src/app/platform.test.ts` 增加：
+
+```ts
+it("读取系统剪贴板图片时返回 RGBA 与尺寸", async () => {
+  const rgba = new Uint8Array([1, 2, 3, 4]);
+  readImage.mockResolvedValue({
+    rgba: vi.fn(async () => rgba),
+    size: vi.fn(async () => ({ width: 1, height: 1 })),
+  });
+
+  await expect(createTauriPlatformBridge().readClipboardImage()).resolves.toEqual({
+    rgba,
+    width: 1,
+    height: 1,
+  });
+});
+
+it("系统剪贴板没有图片时返回 null", async () => {
+  readImage.mockRejectedValue(new Error("no image"));
+
+  await expect(createTauriPlatformBridge().readClipboardImage()).resolves.toBeNull();
+});
+
+it("同步前台可见状态到原生调度器", async () => {
+  invoke.mockResolvedValue(undefined);
+
+  await createTauriPlatformBridge().syncHealthReminderWindowState(true);
+
+  expect(invoke).toHaveBeenCalledWith("sync_health_reminder_window_state", {
+    foregroundVisible: true,
+  });
+});
+```
+
+Mock `@tauri-apps/plugin-clipboard-manager` 时补 `readImage`。`HealthReminderRuntimeSnapshot` 测试夹具增加 `foregroundAlerts: []`。
+
+Run: `npm run test --workspace appsdesktop -- --run src/app/platform.test.ts`
+
+Expected: FAIL，缺少 `readClipboardImage`、`readImage` mock 或 `syncHealthReminderWindowState`。
+
+- [ ] **Step 2: 实现平台桥接和 capability**
+
+在 `apps/desktop/src/app/platform.ts` 增加：
+
+```ts
+import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
+
+export type ClipboardImageData = {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+};
+
+export type HealthReminderForegroundAlert = {
+  ruleId: string;
+  title: string;
+  message: string;
+  triggeredAt: string;
+};
+```
+
+`HealthReminderRuntimeSnapshot` 增加：
+
+```ts
+foregroundAlerts: HealthReminderForegroundAlert[];
+```
+
+`PlatformBridge` 增加：
+
+```ts
+readClipboardImage(): Promise<ClipboardImageData | null>;
+syncHealthReminderWindowState(foregroundVisible: boolean): Promise<void>;
+```
+
+`createTauriPlatformBridge` 实现：
+
+```ts
+async readClipboardImage() {
+  try {
+    const image = await readImage();
+    const [rgba, size] = await Promise.all([image.rgba(), image.size()]);
+    return { rgba, width: size.width, height: size.height };
+  } catch {
+    return null;
+  }
+},
+async syncHealthReminderWindowState(foregroundVisible) {
+  await invoke("sync_health_reminder_window_state", { foregroundVisible });
+},
+```
+
+在 `apps/desktop/src-tauri/capabilities/default.json` 增加：
+
+```json
+"clipboard-manager:allow-read-image"
+```
+
+Run: `npm run test --workspace appsdesktop -- --run src/app/platform.test.ts`
+
+Expected: PASS。
+
+Commit:
+
+```bash
+git add apps/desktop/src/app/platform.ts apps/desktop/src/app/platform.test.ts apps/desktop/src-tauri/capabilities/default.json apps/desktop/src/workbench/WorkbenchPage.test.tsx apps/desktop/src/plugins/health/HealthReminderPlugin.test.tsx apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx
+git commit -m "feat: expose clipboard image and foreground state bridge"
+```
+
+- [ ] **Step 3: 为二维码系统剪贴板粘贴写失败测试**
+
+在 `apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx` 增加：
+
+```ts
+it("浏览器 paste 没有图片时读取系统剪贴板图片并解码", async () => {
+  decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "clipboard-result" });
+  const readClipboardImage = vi.fn(async () => ({
+    rgba: new Uint8Array(120 * 120 * 4),
+    width: 120,
+    height: 120,
+  }));
+  render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+
+  await userEvent.click(screen.getByRole("button", { name: "解码" }));
+  fireEvent.paste(screen.getByTestId("qr-plugin"), {
+    clipboardData: { items: [] },
+  });
+
+  expect(await screen.findByText("剪贴板图片")).toBeInTheDocument();
+  expect(await screen.findByDisplayValue("clipboard-result")).toBeInTheDocument();
+  expect(readClipboardImage).toHaveBeenCalledTimes(1);
+});
+
+it("系统剪贴板也没有图片时保持当前解码结果不变", async () => {
+  decodeQrFromImageDataMock.mockReturnValue({ ok: true, text: "old-result" });
+  const readClipboardImage = vi.fn(async () => null);
+  render(<QrCodePlugin platform={bridge({ readClipboardImage })} />);
+
+  await userEvent.click(screen.getByRole("button", { name: "解码" }));
+  await userEvent.upload(
+    screen.getByLabelText("选择二维码图片"),
+    new File(["image"], "code.png", { type: "image/png" }),
+  );
+  expect(await screen.findByDisplayValue("old-result")).toBeInTheDocument();
+
+  fireEvent.paste(screen.getByTestId("qr-plugin"), {
+    clipboardData: { items: [] },
+  });
+
+  expect(screen.getByDisplayValue("old-result")).toBeInTheDocument();
+  expect(screen.getByText("code.png")).toBeInTheDocument();
+});
+```
+
+Run: `npm run test --workspace appsdesktop -- --run src/plugins/qr/QrCodePlugin.test.tsx`
+
+Expected: FAIL，组件尚未调用系统剪贴板兜底。
+
+- [ ] **Step 4: 实现二维码剪贴板兜底**
+
+在 `QrCodePlugin.tsx` 抽出统一图片处理：
+
+```ts
+function createPreviewFromImageData(imageData: ImageData): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = imageData.width;
+  canvas.height = imageData.height;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("图片无法读取");
+  }
+  context.putImageData(imageData, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+function processDecodedImage(imageData: ImageData, imageUrl: string, sourceName: string) {
+  const currentSequence = decodeSequenceRef.current + 1;
+  decodeSequenceRef.current = currentSequence;
+  setDecodePending(true);
+  setDecodedPreview(null);
+  setDecodeResult(null);
+  setDecodeError(null);
+
+  queueMicrotask(() => {
+    if (decodeSequenceRef.current !== currentSequence) return;
+    setDecodedPreview({ fileName: sourceName, imageUrl });
+    const result = decodeQrFromImageData(imageData);
+    if (result.ok) {
+      setDecodeResult(result);
+      setDecodeError(null);
+      onDecodeSuccess?.();
+    } else {
+      setDecodeResult(null);
+      setDecodeError(result.error);
+    }
+    setDecodePending(false);
+  });
+}
+```
+
+让文件读取路径在 `readImageData(file)` 后调用 `processDecodedImage(imageData, imageUrl, displayName)`。
+
+新增兜底：
+
+```ts
+async function processClipboardImageFallback() {
+  const clipboardImage = await platform.readClipboardImage();
+  if (!clipboardImage) {
+    return;
+  }
+
+  const imageData = new ImageData(
+    new Uint8ClampedArray(clipboardImage.rgba),
+    clipboardImage.width,
+    clipboardImage.height,
+  );
+  processDecodedImage(imageData, createPreviewFromImageData(imageData), "剪贴板图片");
+}
+```
+
+`handlePaste` 中如果浏览器事件没有图片且 `mode === "decode"`，调用 `processClipboardImageFallback()`；无图片时不 `preventDefault`。
+
+Run:
+
+```bash
+npm run test --workspace appsdesktop -- --run src/plugins/qr/QrCodePlugin.test.tsx
+```
+
+Expected: PASS。
+
+Commit:
+
+```bash
+git add apps/desktop/src/plugins/qr/QrCodePlugin.tsx apps/desktop/src/plugins/qr/QrCodePlugin.test.tsx
+git commit -m "fix: decode QR images from system clipboard"
+```
+
+- [ ] **Step 5: 为原生前台提醒分流写失败测试**
+
+在 `apps/desktop/src-tauri/src/health_scheduler.rs` 增加 Rust 测试：
+
+```rust
+#[test]
+fn foreground_due_rule_records_alert_without_system_notification() {
+    let now = parse("2026-07-11T10:00:00Z");
+    let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+    runtime.foreground_visible = true;
+    let mut send_count = 0;
+
+    advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |_| {
+        send_count += 1;
+        Ok(())
+    });
+
+    assert_eq!(send_count, 0);
+    assert_eq!(runtime.notifications_sent_delta, 1);
+    assert_eq!(runtime.foreground_alerts.len(), 1);
+    assert_eq!(runtime.foreground_alerts[0].title, "站起来");
+}
+
+#[test]
+fn background_due_rule_uses_system_notification_without_foreground_alert() {
+    let now = parse("2026-07-11T10:00:00Z");
+    let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+    runtime.foreground_visible = false;
+    let mut send_count = 0;
+
+    advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |_| {
+        send_count += 1;
+        Ok(())
+    });
+
+    assert_eq!(send_count, 1);
+    assert_eq!(runtime.foreground_alerts.len(), 0);
+}
+```
+
+Run: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml foreground_due_rule`
+
+Expected: FAIL，运行时尚无 `foreground_visible` 和 `foreground_alerts`。
+
+- [ ] **Step 6: 实现原生前台提醒分流和命令**
+
+在 `health_scheduler.rs` 增加：
+
+```rust
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HealthReminderForegroundAlert {
+    pub rule_id: String,
+    pub title: String,
+    pub message: String,
+    pub triggered_at: String,
+}
+```
+
+`SchedulerRuntime` 增加：
+
+```rust
+pub foreground_visible: bool,
+pub foreground_alerts: Vec<HealthReminderForegroundAlert>,
+```
+
+`HealthReminderRuntimeSnapshot` 增加：
+
+```rust
+pub foreground_alerts: Vec<HealthReminderForegroundAlert>,
+```
+
+`SchedulerCommand` 增加：
+
+```rust
+SetForegroundVisible {
+    foreground_visible: bool,
+    acknowledged: mpsc::SyncSender<Result<(), String>>,
+},
+```
+
+`take_snapshot` 使用 `std::mem::take(&mut runtime.foreground_alerts)`。
+
+`advance_runtime` 中 due rule 计算下一次后：
+
+```rust
+if runtime.foreground_visible {
+    runtime.notifications_sent_delta += 1;
+    runtime.runtime_error = None;
+    runtime.foreground_alerts.push(HealthReminderForegroundAlert {
+        rule_id: rule.id.clone(),
+        title: rule.title.clone(),
+        message: rule.message.clone(),
+        triggered_at: now_iso.clone(),
+    });
+    rule.last_triggered_at = Some(now_iso.clone());
+    continue;
+}
+```
+
+在 `lib.rs` 增加 Tauri command：
+
+```rust
+#[tauri::command]
+fn sync_health_reminder_window_state(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+    foreground_visible: bool,
+) -> Result<(), String> {
+    scheduler.sync_foreground_visible(foreground_visible)
+}
+```
+
+Run:
+
+```bash
+cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml foreground_due_rule
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+Expected: PASS。
+
+Commit:
+
+```bash
+git add apps/desktop/src-tauri/src/health_scheduler.rs apps/desktop/src-tauri/src/lib.rs
+git commit -m "feat: route foreground reminders to in-app alerts"
+```
+
+- [ ] **Step 7: 为工作台 UI 验收修复写失败测试**
+
+在 `WorkbenchPage.test.tsx` 覆盖：
+
+```ts
+it("不再展示顶部副文案和健康卡片标题栏下一条提醒", async () => {
+  render(<WorkbenchPage platform={bridge({ loadAppState: vi.fn(async () => stateWithIntervalReminder()) })} />);
+
+  expect(await screen.findByRole("heading", { name: "花生桌面" })).toBeInTheDocument();
+  expect(screen.queryByText("本地工作台 · macOS")).not.toBeInTheDocument();
+  expect(screen.queryByText(/下一次 .* · 站起来/)).not.toBeInTheDocument();
+});
+
+it("原生前台提醒事件显示应用内提醒", async () => {
+  const initialState = stateWithIntervalReminder();
+  const takeHealthReminderRuntimeSnapshot = vi.fn(async () => ({
+    version: 1,
+    rules: initialState.healthReminderRules,
+    notificationsSentDelta: 1,
+    notificationFailuresDelta: 0,
+    foregroundAlerts: [{
+      ruleId: "rule-1",
+      title: "站起来",
+      message: "喝水走动",
+      triggeredAt: "2026-07-11T10:00:00.000Z",
+    }],
+    runtimeError: null,
+  }));
+
+  render(<WorkbenchPage platform={bridge({ loadAppState: vi.fn(async () => initialState), takeHealthReminderRuntimeSnapshot })} />);
+  fireEvent(document, new Event("visibilitychange"));
+
+  expect(await screen.findByRole("status")).toHaveTextContent("站起来");
+  expect(screen.getByRole("status")).toHaveTextContent("喝水走动");
+});
+```
+
+在 `PluginDrawer.test.tsx` 覆盖：
+
+```ts
+it("隐藏插件在可添加中显示添加，不暴露恢复状态", () => {
+  render(<PluginDrawer open onAdd={onAdd} onRestore={onRestore} onClose={onClose} statuses={{
+    "health-reminder": "hidden",
+    "json-tools": "visible",
+    "qr-code-generator": "not-added",
+  }} />);
+
+  expect(screen.queryByText("已隐藏")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /恢复/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "添加 健康提醒" })).toBeInTheDocument();
+});
+```
+
+Run:
+
+```bash
+npm run test --workspace appsdesktop -- --run src/workbench/WorkbenchPage.test.tsx src/workbench/PluginDrawer.test.tsx
+```
+
+Expected: FAIL。
+
+- [ ] **Step 8: 实现工作台 UI 清理、前台提醒 Toast 和插件库两态**
+
+在 `WorkbenchPage.tsx`：
+
+- 删除顶部副文案 `<p>本地工作台 · macOS</p>`。
+- `createHealthPluginSummary` 的标题栏摘要不再返回下一条提醒；健康卡片标题栏副文案渲染为空或静态非重复文本。
+- import 中用本地 `UnlockedIcon` 替代 `Unlock`。
+- 增加前台提醒状态：
+
+```ts
+const [healthForegroundAlert, setHealthForegroundAlert] = useState<HealthReminderForegroundAlert | null>(null);
+const healthForegroundAlertTimerRef = useRef<number | null>(null);
+```
+
+- `applyHealthRuntimeSnapshot` 处理 `snapshot.foregroundAlerts` 最新一条，显示应用内提醒并自动清除。
+- `useEffect` 监听 `visibilitychange`、`focus`、`blur`，调用 `platform.syncHealthReminderWindowState(document.visibilityState === "visible" && document.hasFocus())`。
+- 将前台可见时的 runtime poll 间隔改为 1 秒，或统一把 `HEALTH_RUNTIME_POLL_MS` 改为 `1_000`。
+
+在 `PluginDrawer.tsx`：
+
+- 删除 `hidden` section。
+- `available` 包含 `not-added` 与 `hidden`。
+- row action 根据 status 调 `onAdd` 或 `onRestore`，按钮文案都为“添加”。
+
+在 `app.css`：
+
+- 为应用内健康提醒 Toast 添加样式。
+- 去掉健康提醒新增区附近重复 border。
+
+Run:
+
+```bash
+npm run test --workspace appsdesktop -- --run src/workbench/WorkbenchPage.test.tsx src/workbench/PluginDrawer.test.tsx
+npm run build --workspace appsdesktop
+```
+
+Expected: PASS。
+
+Commit:
+
+```bash
+git add apps/desktop/src/workbench/WorkbenchPage.tsx apps/desktop/src/workbench/WorkbenchPage.test.tsx apps/desktop/src/workbench/PluginDrawer.tsx apps/desktop/src/workbench/PluginDrawer.test.tsx apps/desktop/src/app/app.css
+git commit -m "fix: simplify workbench acceptance UI"
+```
+
+- [ ] **Step 9: 更新版本并验证通知图标安装路径**
+
+修改：
+
+```json
+// apps/desktop/src-tauri/tauri.conf.json
+"version": "0.1.1"
+```
+
+如果 `apps/desktop/package.json` 有 `"version": "0.1.0"`，同步为 `"0.1.1"`。
+
+Run:
+
+```bash
+npm test
+npm run build --workspace appsdesktop
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+npm run tauri --workspace appsdesktop -- build
+```
+
+Expected: 全部 exit 0，`花生桌面.app` 生成。
+
+安装到本地：
+
+```bash
+osascript -e 'tell application "花生桌面" to quit' 2>/dev/null || true
+ditto apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app /Applications/花生桌面.app
+xattr -dr com.apple.quarantine /Applications/花生桌面.app 2>/dev/null || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/花生桌面.app
+touch /Applications/花生桌面.app
+/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/花生桌面.app/Contents/Info.plist
+/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' /Applications/花生桌面.app/Contents/Info.plist
+```
+
+Expected: version 为 `0.1.1`，icon file 为 `icon.icns`。
+
+Commit:
+
+```bash
+git add apps/desktop/src-tauri/tauri.conf.json apps/desktop/package.json
+git commit -m "chore: refresh installed app metadata"
+```
+
+- [ ] **Step 10: 更新验收记录**
+
+在 `workbench-experience-and-brand-refresh-acceptance.md` 追加：
+
+- 2026-07-12 验收问题列表。
+- 自动化命令、exit code、测试数量。
+- 本地安装路径 `/Applications/花生桌面.app`。
+- 待用户确认项：二维码真实系统剪贴板图片、前台聚焦应用内提醒、通知图标是否已刷新。
+
+Commit:
+
+```bash
+git add docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md
+git commit -m "docs: record 0004 acceptance fixes"
+```
+
+---
+
 ## 执行顺序与检查点
 
-历史执行已完成 Task 1–6、Task 7A 和 Task 8，并在 Task 9 留下部分验收记录。当前从 Task 7B.1 开始，严格按 `7B.1 → 7B.2 → 7B.3 → 7B.4 → 7B.5 → Task 9` 执行；不得重新实现已完成任务，也不得在 7B.4 之前删除旧页面接口造成中间提交红灯。Task 9 只在原生生命周期矩阵全部通过后收口 Change 0004。
+历史执行已完成 Task 1–6、Task 7A、Task 8 和 Task 7B.1–7B.5，并在 Task 9 留下部分验收记录。当前从 Task 10 开始，严格按 `Task 10 → Task 9` 执行；不得重新实现已完成任务。Task 9 只在 Task 10 的三项用户复验点（二维码真实系统剪贴板图片、前台聚焦应用内提醒、通知图标刷新）以及既有真实生命周期矩阵全部通过后收口 Change 0004。
 
 每个任务提交后先做该任务的 spec 一致性审查，再进入下一任务。Task 7A 的“计时器暂停”停止条件已经触发并完成 spec 修订与用户批准；后续如果实现需要 Rust 接管完整 `AppState`、新增第二状态文件或安排退出后通知，视为新的范围变化，必须再次停止并重新评审。
