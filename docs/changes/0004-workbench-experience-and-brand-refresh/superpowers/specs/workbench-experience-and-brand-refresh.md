@@ -723,3 +723,62 @@ touch /Applications/花生桌面.app
 - 与第 12 节一致：系统剪贴板无图片仍保持静默；前台应用内提醒与后台系统通知仍互斥。
 - 未扩大到拖拽修复、通知架构重写或 bundle identifier 迁移。
 - 预计改动仅覆盖当前问题直接涉及的插件、工作台样式、bundle 配置、版本文件和验收文档。
+
+## 19. 2026-07-12 第三轮验收修复技术规格
+
+### 19.1 问题与证据
+
+- 健康提醒卡片标题栏副标题仍展示动态启用数量。用户要求固定为“支持定时、间隔提醒”，因为插件内容区已经展示启用数量和下一条触发时间。
+- 健康提醒内容区顶部工具行高度仍偏松，尤其“新增提醒”按钮所在行占用过多纵向空间。
+- `0.1.2` 已把 bundle 图标资源名改为 `peanut-desktop-v2.icns`，但用户在非聚焦状态下看到的 macOS 系统通知图标仍是旧图标。证据说明单纯修改 `CFBundleIconFile` 和重装 `.app` 仍不足以绕开 macOS 的 bundle 图标缓存。
+- 本地依赖源码显示：Tauri `NotificationBuilder.icon()` 在桌面端传给 `notify-rust`，而 `notify-rust` 在 macOS 上把图片路径映射为右侧 `content_image`，不是左侧应用图标；底层 `mac-notification-sys` 支持 `app_icon`，但 Tauri builder 没有暴露该字段。
+
+### 19.2 范围与非目标
+
+范围：健康提醒卡片标题栏副标题、健康提醒顶部工具行 CSS、macOS 健康提醒系统通知发送路径。
+
+非目标：
+
+- 不更换 bundle identifier。
+- 不清空用户数据、通知权限或系统通知设置。
+- 不为每条提醒单独配置不同通知图标。
+- 不改变前台应用内提醒与后台系统通知的互斥调度语义。
+- 不全局压缩所有 `.secondary-button` 或工作台按钮高度。
+- 不新增通知队列、历史记录、动画或第二状态文件。
+
+### 19.3 健康提醒标题栏与工具行
+
+`WorkbenchPage` 中健康提醒卡片标题栏副标题固定为 `支持定时、间隔提醒`。该文本不读取规则数量、规则标题或下一次触发时间。健康提醒内容区的顶部工具行继续由 `HealthReminderPlugin` 根据规则状态展示 `N 条已启用 · 下一条 HH:mm` 或 `0 条已启用 · 暂无下一条`。
+
+健康提醒工具行只在 `.health-reminder__toolbar` 作用域内压缩：
+
+- 减少工具行底部留白。
+- 将工具行内 `.secondary-button` 的最小高度降到紧凑尺寸。
+- 保持按钮文字、左右结构和可点击区域可用。
+
+### 19.4 macOS 通知图标发送路径
+
+Rust 调度器继续是健康提醒到期检查和后台系统通知的唯一发送所有者。macOS 下，`send_notification` 不再使用 Tauri notification builder 的默认 `.show()` 路径，而是直接调用 `mac-notification-sys`：
+
+1. 使用当前 `AppHandle` 的 `app.config().identifier` 设置通知所属应用；重复设置返回 `AlreadySet` 时视为非致命。
+2. 通过 Tauri `BaseDirectory::Resource` 解析 bundle 资源目录。
+3. 拼接并校验 `peanut-desktop-v2.icns` 存在。
+4. 构造 `mac_notification_sys::Notification`，设置标题、正文和 `app_icon`。
+5. 发送失败或图标资源缺失时返回错误，走现有运行时错误和失败诊断路径。
+
+非 macOS 平台保留原 Tauri notification builder 路径。
+
+### 19.5 测试与验收
+
+- Workbench 测试必须覆盖健康提醒卡片标题栏副标题为“支持定时、间隔提醒”，且不回退为动态启用数量或下一条提醒。
+- Rust 测试必须覆盖通知图标资源路径使用 `peanut-desktop-v2.icns`。
+- 运行完整 `apps/desktop` 测试、TypeScript、Vite build、Rust 测试、`cargo check` 和 Tauri app build。
+- 构建产物必须仍包含 `Contents/Resources/peanut-desktop-v2.icns`，`CFBundleIconFile` 仍为 `peanut-desktop-v2.icns`。
+- 覆盖安装 `/Applications/花生桌面.app` 后，最小化或隐藏应用等待一次健康提醒；系统通知应展示最新花生图标。图标外观需要用户目视确认。
+
+### 19.6 自审结论
+
+- 无 `TBD`、`TODO` 或待实施者自行选择的业务分支。
+- 通知图标修复聚焦真实根因，不通过更换 identifier 破坏用户数据和权限。
+- UI 调整只作用于健康提醒，不影响 JSON、二维码或工作台全局按钮。
+- 实现不改变提醒调度、前台提醒、睡眠和退出边界。

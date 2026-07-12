@@ -2504,6 +2504,7 @@ name = "personal-work-console"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "mac-notification-sys",
  "serde",
  "serde_json",
  "tauri",

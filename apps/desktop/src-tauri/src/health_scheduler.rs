@@ -1,5 +1,6 @@
 use chrono::{DateTime, Duration, Local, LocalResult, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::{
     mpsc::{self, RecvTimeoutError},
     Arc, Mutex,
@@ -7,9 +8,13 @@ use std::sync::{
 use std::thread;
 use std::time::Duration as StdDuration;
 use tauri::AppHandle;
+#[cfg(target_os = "macos")]
+use tauri::{path::BaseDirectory, Manager};
+#[cfg(not(target_os = "macos"))]
 use tauri_plugin_notification::NotificationExt;
 
 const SUSPEND_GAP_SECONDS: i64 = 10;
+const NOTIFICATION_ICON_RESOURCE: &str = "peanut-desktop-v2.icns";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -240,6 +245,55 @@ fn process_received_commands(
     true
 }
 
+fn notification_icon_path(resource_dir: &Path) -> PathBuf {
+    resource_dir.join(NOTIFICATION_ICON_RESOURCE)
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_notification_icon_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let resource_dir = app
+        .path()
+        .resolve("", BaseDirectory::Resource)
+        .map_err(|error| error.to_string())?;
+    let icon_path = notification_icon_path(&resource_dir);
+
+    if icon_path.exists() {
+        Ok(icon_path)
+    } else {
+        Err(format!(
+            "通知图标资源不存在: {}",
+            icon_path.to_string_lossy()
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_macos_notification_application(app: &AppHandle) -> Result<(), String> {
+    match mac_notification_sys::set_application(&app.config().identifier) {
+        Ok(()) => Ok(()),
+        Err(mac_notification_sys::error::Error::Application(
+            mac_notification_sys::error::ApplicationError::AlreadySet(_),
+        )) => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn send_notification(app: &AppHandle, rule: &HealthReminderRule) -> Result<(), String> {
+    ensure_macos_notification_application(app)?;
+
+    let icon_path = resolve_notification_icon_path(app)?;
+    let icon_path = icon_path.to_string_lossy().into_owned();
+    let mut notification = mac_notification_sys::Notification::new();
+    notification
+        .title(&rule.title)
+        .message(&rule.message)
+        .app_icon(&icon_path);
+
+    notification.send().map(|_| ()).map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
 fn send_notification(app: &AppHandle, rule: &HealthReminderRule) -> Result<(), String> {
     app.notification()
         .builder()
@@ -428,6 +482,7 @@ pub(crate) fn advance_runtime<F>(
 mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
+    use std::path::PathBuf;
 
     fn parse(value: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(value)
@@ -517,6 +572,16 @@ mod tests {
 
         assert_eq!(send_count, 1);
         assert_eq!(runtime.foreground_alerts.len(), 0);
+    }
+
+    #[test]
+    fn notification_icon_uses_versioned_bundle_resource() {
+        let resource_dir = PathBuf::from("/Applications/花生桌面.app/Contents/Resources");
+
+        assert_eq!(
+            notification_icon_path(&resource_dir),
+            resource_dir.join("peanut-desktop-v2.icns")
+        );
     }
 
     #[test]

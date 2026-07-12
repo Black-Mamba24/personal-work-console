@@ -189,6 +189,8 @@ describe("WorkbenchPage", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "花生桌面" })).toBeInTheDocument();
+    expect(screen.getByTestId("health-reminder-main-drag-zone"))
+      .toHaveTextContent("支持定时、间隔提醒");
     expect(screen.queryByText("本地工作台 · macOS")).not.toBeInTheDocument();
     expect(screen.queryByText(/下一次 .* · 站起来/)).not.toBeInTheDocument();
   });

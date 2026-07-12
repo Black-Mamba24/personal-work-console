@@ -203,3 +203,45 @@
 3. 二维码系统剪贴板：生成内容为 `peanut-clipboard-ok-20260712` 的真实二维码 PNG，通过 macOS 剪贴板同时暴露 PNG、JPEG、TIFF 等格式；解码区域获得焦点并执行 `Command+V` 后，安装包显示“剪贴板图片”，解码结果为 `peanut-clipboard-ok-20260712`。
 4. 通知图标：安装产物和 bundle 注册信息已完成验证；通知中心最终视觉仍需用户在下一条后台提醒出现时确认。
 5. 后台通知：窗口最小化后，“测试”规则在 `12:21:31` 到期，状态从 `lastTriggeredAt=2026-07-12T04:20:31.018Z` 推进为 `2026-07-12T04:21:31.847Z`；随后已恢复应用窗口。该步骤证明 `0.1.2` 安装包的后台原生提醒路径仍正常，图标外观继续由用户目视确认。
+
+---
+
+## 2026-07-12 第三轮验收修复记录
+
+- 分支：`codex/0004-workbench-experience`
+- 安装版本：`0.1.2`
+- 本轮结论：健康提醒固定副标题、顶部工具行高度和 macOS 后台通知图标发送路径已完成修复、自动化验证、release 构建和本地覆盖安装。通知横幅中的最终图标外观仍需要用户在下一条后台提醒出现时目视确认。
+
+### 根因与修复
+
+1. 健康提醒卡片标题栏副标题原本复用了动态启用数量，和内容区摘要重复。现在标题栏固定显示“支持定时、间隔提醒”，内容区继续显示启用数量和下一条触发时间。
+2. 健康提醒顶部工具行主要由底部留白和全局 `.secondary-button` 最小高度撑开。现在只在 `.health-reminder__toolbar` 作用域内收紧底部留白和“新增提醒”按钮高度，不影响其他插件按钮。
+3. `0.1.2` 虽然已经把 `CFBundleIconFile` 改为 `peanut-desktop-v2.icns`，但 macOS 系统通知仍可能继续使用 bundle identifier 级旧图标缓存。Tauri notification builder 的 `icon()` 在 macOS 上经 `notify-rust` 映射为右侧 `content_image`，不是左侧 app icon。现在健康提醒后台系统通知在 macOS 下直接调用 `mac-notification-sys`，并显式传入 bundle 资源 `peanut-desktop-v2.icns` 作为 `app_icon`。
+4. 如果安装包缺少 `peanut-desktop-v2.icns`，Rust 调度器会把通知发送视为运行时错误，进入现有错误和诊断路径，不再静默回退到旧图标。
+
+### 自动化与构建
+
+以下命令均在第三轮修改后重新执行：
+
+- 共享包测试：3 个测试文件、29 项测试通过。
+- `apps/desktop`：10 个测试文件、104 项测试通过。
+- TypeScript `tsc --noEmit`：exit 0。
+- Vite build：exit 0，1889 个模块完成转换。
+- Rust：19 项测试通过；新增 `health_scheduler::tests::notification_icon_uses_versioned_bundle_resource`。
+- `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`：exit 0。
+- Tauri release app build：exit 0，生成 `apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app`。
+
+### 安装产物
+
+- 安装路径：`/Applications/花生桌面.app`
+- 运行进程来自：`/Applications/花生桌面.app/Contents/MacOS/personal-work-console`
+- `CFBundleShortVersionString = 0.1.2`
+- `CFBundleIdentifier = com.personalworkconsole.desktop`
+- `CFBundleIconFile = peanut-desktop-v2.icns`
+- 源码 `icons/icon.icns` 与安装包 `Contents/Resources/peanut-desktop-v2.icns` 的 SHA-256 均为 `add697fd58d803349c780bfc6e897527ec6ebf53467467770ac152fb0dc1c6e4`。
+
+### 待用户复验
+
+1. 健康提醒卡片标题栏副标题应为“支持定时、间隔提醒”。
+2. 健康提醒“新增提醒”所在顶部工具行应比上一版更紧凑。
+3. 将花生桌面最小化或隐藏，等待一条健康提醒到期；macOS 系统通知左侧应用图标应显示最新花生图标。

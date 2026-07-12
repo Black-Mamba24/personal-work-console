@@ -53,6 +53,7 @@ type ResizeHandleAxis = "s" | "w" | "e" | "n" | "sw" | "nw" | "se" | "ne";
 
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
 const HEALTH_RUNTIME_POLL_MS = 1_000;
+const HEALTH_PLUGIN_SUBTITLE = "支持定时、间隔提醒";
 const toolbarStyle = { position: "sticky", top: "24px", zIndex: 8 } as const;
 
 function createFallbackLayout(instance: PluginInstance): LayoutItem {
@@ -118,18 +119,6 @@ function createPluginSummary(pluginId: PluginId) {
     accent: "qr",
     primary: "生成",
     rows: ["输入内容", "二维码预览"],
-  };
-}
-
-function createHealthPluginSummary(state: AppState, instanceId: string) {
-  const rules = state.healthReminderRules.filter((rule) => rule.pluginInstanceId === instanceId);
-  const enabledRules = rules.filter((rule) => rule.enabled);
-
-  const title = enabledRules.length > 0 ? `${enabledRules.length} 条已启用` : "还没有启用提醒";
-
-  return {
-    title,
-    subtitle: `${enabledRules.length} 条已启用`,
   };
 }
 
@@ -883,13 +872,9 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
             >
               {visiblePlugins.map(({ instance, layout }) => {
                 const standardSummary = createPluginSummary(instance.pluginId);
-                const healthSummary =
-                  instance.pluginId === "health-reminder" && appState
-                    ? createHealthPluginSummary(appState, instance.instanceId)
-                    : null;
                 const summaryLine =
                   instance.pluginId === "health-reminder"
-                    ? healthSummary?.title
+                    ? HEALTH_PLUGIN_SUBTITLE
                     : standardSummary.lines[0];
 
                 return (

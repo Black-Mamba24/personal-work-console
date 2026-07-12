@@ -3009,3 +3009,70 @@ git commit -m "docs: record second 0004 acceptance fixes"
 历史执行已完成 Task 1–6、Task 7A、Task 8、Task 7B.1–7B.5 和第一轮 Task 10，并在 Task 9 留下部分验收记录。当前只执行 Task 11；不得重新实现已完成任务。Task 9 只在 Task 11 的二维码真实系统剪贴板图片、前台聚焦应用内提醒、通知图标刷新以及既有真实生命周期矩阵全部通过后收口 Change 0004。
 
 每个任务提交后先做该任务的 spec 一致性审查，再进入下一任务。Task 7A 的“计时器暂停”停止条件已经触发并完成 spec 修订与用户批准；后续如果实现需要 Rust 接管完整 `AppState`、新增第二状态文件或安排退出后通知，视为新的范围变化，必须再次停止并重新评审。
+
+## Task 12: 第三轮验收修复
+
+**Goal:** 修复健康提醒固定副标题、顶部工具行留白和 macOS 后台通知图标仍旧的问题。
+
+**Architecture:** 保持 React 工作台和 Rust 原生调度器现有所有权不变；健康提醒标题栏副标题变为 Workbench 常量，动态摘要留在插件内容区；macOS 后台系统通知由 Rust 调度器直接调用 `mac-notification-sys` 的 `app_icon`，非 macOS 继续走 Tauri 通知 builder。
+
+**Dependencies:** Task 11 已完成，`peanut-desktop-v2.icns` 已作为 bundle 资源进入安装包。
+
+**Stop condition:** 如果必须更换 bundle identifier、清空系统通知权限或新增独立后台进程才能让图标刷新，停止并重新评审产品边界。
+
+- [x] **Step 1: 写健康提醒标题栏 RED 测试**
+
+在 `WorkbenchPage.test.tsx` 中扩展“顶部副文案”用例，定位 `health-reminder-main-drag-zone`，要求其文本包含“支持定时、间隔提醒”。
+
+Run:
+
+```bash
+node ../../node_modules/vitest/vitest.mjs --config vite.config.ts src/workbench/WorkbenchPage.test.tsx -t "不再展示顶部副文案" --run
+```
+
+Expected: FAIL；当前标题栏副标题仍为动态“1 条已启用”。
+
+- [x] **Step 2: 实现固定副标题并收紧健康提醒工具行**
+
+在 `WorkbenchPage.tsx` 中删除健康提醒标题栏动态摘要，改为常量 `支持定时、间隔提醒`。在 `app.css` 只调整 `.health-reminder`、`.health-reminder__toolbar` 和 `.health-reminder__toolbar .secondary-button`，减少留白和按钮高度。
+
+Run:
+
+```bash
+node ../../node_modules/vitest/vitest.mjs --config vite.config.ts src/workbench/WorkbenchPage.test.tsx -t "不再展示顶部副文案" --run
+```
+
+Expected: PASS。
+
+- [x] **Step 3: 写通知图标资源 RED 测试**
+
+在 `health_scheduler.rs` 中增加测试，要求通知图标路径 helper 解析到 `peanut-desktop-v2.icns`。
+
+Run:
+
+```bash
+cargo test notification_icon_uses_versioned_bundle_resource --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+Expected: FAIL；当前不存在通知图标路径 helper。
+
+- [x] **Step 4: 实现 macOS 显式 app_icon 发送路径**
+
+在 `apps/desktop/src-tauri/Cargo.toml` 增加 macOS target dependency `mac-notification-sys = "0.6.15"`。在 `health_scheduler.rs` 中：
+
+- 保留非 macOS 的 Tauri notification builder 路径。
+- macOS 下解析 bundle `Resource` 目录内的 `peanut-desktop-v2.icns`。
+- 设置 `mac_notification_sys::Notification.app_icon()` 后发送。
+- `AlreadySet` 应用标识错误视为非致命，其他错误进入现有运行时错误路径。
+
+Run:
+
+```bash
+cargo test notification_icon_uses_versioned_bundle_resource --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+Expected: PASS。
+
+- [x] **Step 5: 全量验证、构建、安装和记录**
+
+运行完整前端、共享包、TypeScript、Vite、Rust、`cargo check` 和 Tauri app build。覆盖安装 `/Applications/花生桌面.app`，验证 `Info.plist` 和资源哈希；启动后用真实后台健康提醒复验通知发送路径，最终图标外观由用户目视确认。
