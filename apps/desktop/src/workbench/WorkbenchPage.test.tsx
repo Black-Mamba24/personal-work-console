@@ -1,4 +1,6 @@
 import { createRef, type ComponentProps, type ReactNode, type Ref } from "react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -37,6 +39,15 @@ vi.mock("react-grid-layout", () => ({
 
 const createQrDataUrlMock = vi.mocked(createQrDataUrl);
 const decodeQrFromImageDataMock = vi.mocked(decodeQrFromImageData);
+const appCssPath = ["src/app/app.css", "apps/desktop/src/app/app.css"]
+  .map((path) => resolve(process.cwd(), path))
+  .find(existsSync);
+
+if (!appCssPath) {
+  throw new Error("找不到 app.css");
+}
+
+const appCss = readFileSync(appCssPath, "utf8");
 
 function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
   return {
@@ -427,8 +438,8 @@ describe("WorkbenchPage", () => {
       notificationFailuresDelta: 0,
       foregroundAlerts: [{
         ruleId: "rule-1",
-        title: "站起来",
-        message: "喝水走动",
+        title: "2",
+        message: "2",
         triggeredAt: "2026-07-11T10:00:00.000Z",
       }],
       runtimeError: null,
@@ -443,8 +454,12 @@ describe("WorkbenchPage", () => {
     await waitFor(() => expect(syncHealthReminderRules).toHaveBeenCalled());
     fireEvent(document, new Event("visibilitychange"));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("站起来");
-    expect(screen.getByRole("status")).toHaveTextContent("喝水走动");
+    const reminder = await screen.findByRole("status");
+    expect(reminder).toHaveTextContent("健康提醒");
+    expect(reminder).toHaveTextContent("2");
+    expect(reminder).toHaveClass("health-foreground-toast");
+    expect(appCss).toContain("width: clamp(280px, 28vw, 360px)");
+    expect(appCss).toContain("max-width: calc(100vw - 48px)");
   });
 
   it("同步窗口前台可见状态到原生调度器", async () => {

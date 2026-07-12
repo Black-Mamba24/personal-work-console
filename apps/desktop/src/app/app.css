@@ -1074,8 +1074,18 @@ code {
 
 .health-foreground-toast {
   display: flex;
+  width: clamp(280px, 28vw, 360px);
+  max-width: calc(100vw - 48px);
   flex-direction: column;
   gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.health-foreground-toast__context {
+  color: #2f7d68;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
 }
 
 .health-foreground-toast strong {

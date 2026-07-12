@@ -1023,6 +1023,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
       {healthForegroundAlert ? (
         <div aria-live="polite" className="toast health-foreground-toast" role="status">
+          <span className="health-foreground-toast__context">健康提醒</span>
           <strong>{healthForegroundAlert.title}</strong>
           <span>{healthForegroundAlert.message}</span>
         </div>
