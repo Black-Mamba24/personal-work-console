@@ -35,12 +35,23 @@ pub(crate) struct HealthReminderRule {
     pub updated_at: String,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct HealthReminderForegroundAlert {
+    pub rule_id: String,
+    pub title: String,
+    pub message: String,
+    pub triggered_at: String,
+}
+
 #[derive(Default)]
 pub(crate) struct SchedulerRuntime {
     pub version: u64,
     pub rules: Vec<HealthReminderRule>,
     pub notifications_sent_delta: u64,
     pub notification_failures_delta: u64,
+    pub foreground_visible: bool,
+    pub foreground_alerts: Vec<HealthReminderForegroundAlert>,
     pub runtime_error: Option<String>,
 }
 
@@ -51,6 +62,7 @@ pub(crate) struct HealthReminderRuntimeSnapshot {
     pub rules: Vec<HealthReminderRule>,
     pub notifications_sent_delta: u64,
     pub notification_failures_delta: u64,
+    pub foreground_alerts: Vec<HealthReminderForegroundAlert>,
     pub runtime_error: Option<String>,
 }
 
@@ -61,6 +73,10 @@ pub(crate) enum SchedulerCommand {
         acknowledged: mpsc::SyncSender<Result<(), String>>,
     },
     ClearError {
+        acknowledged: mpsc::SyncSender<Result<(), String>>,
+    },
+    SetForegroundVisible {
+        foreground_visible: bool,
         acknowledged: mpsc::SyncSender<Result<(), String>>,
     },
 }
@@ -109,6 +125,7 @@ impl SchedulerHandle {
             rules: runtime.rules.clone(),
             notifications_sent_delta: std::mem::take(&mut runtime.notifications_sent_delta),
             notification_failures_delta: std::mem::take(&mut runtime.notification_failures_delta),
+            foreground_alerts: std::mem::take(&mut runtime.foreground_alerts),
             runtime_error: runtime.runtime_error.clone(),
         })
     }
@@ -117,6 +134,17 @@ impl SchedulerHandle {
         let (acknowledged, receiver) = mpsc::sync_channel(1);
         self.sender
             .send(SchedulerCommand::ClearError { acknowledged })
+            .map_err(|_| "提醒调度线程不可用".to_string())?;
+        wait_for_acknowledgement(receiver)
+    }
+
+    pub(crate) fn sync_foreground_visible(&self, foreground_visible: bool) -> Result<(), String> {
+        let (acknowledged, receiver) = mpsc::sync_channel(1);
+        self.sender
+            .send(SchedulerCommand::SetForegroundVisible {
+                foreground_visible,
+                acknowledged,
+            })
             .map_err(|_| "提醒调度线程不可用".to_string())?;
         wait_for_acknowledgement(receiver)
     }
@@ -141,6 +169,13 @@ pub(crate) fn process_command(runtime: &mut SchedulerRuntime, command: Scheduler
         }
         SchedulerCommand::ClearError { acknowledged } => {
             runtime.runtime_error = None;
+            let _ = acknowledged.send(Ok(()));
+        }
+        SchedulerCommand::SetForegroundVisible {
+            foreground_visible,
+            acknowledged,
+        } => {
+            runtime.foreground_visible = foreground_visible;
             let _ = acknowledged.send(Ok(()));
         }
     }
@@ -354,6 +389,23 @@ pub(crate) fn advance_runtime<F>(
             continue;
         }
 
+        if runtime.foreground_visible {
+            runtime.notifications_sent_delta += 1;
+            if !encountered_failure {
+                runtime.runtime_error = None;
+            }
+            runtime
+                .foreground_alerts
+                .push(HealthReminderForegroundAlert {
+                    rule_id: rule.id.clone(),
+                    title: rule.title.clone(),
+                    message: rule.message.clone(),
+                    triggered_at: now_iso.clone(),
+                });
+            rule.last_triggered_at = Some(now_iso.clone());
+            continue;
+        }
+
         match send(rule) {
             Ok(()) => {
                 runtime.notifications_sent_delta += 1;
@@ -430,6 +482,41 @@ mod tests {
             runtime.rules[0].next_trigger_at.as_deref(),
             Some("2026-07-11T10:01:00.000Z")
         );
+    }
+
+    #[test]
+    fn foreground_due_rule_records_alert_without_system_notification() {
+        let now = parse("2026-07-11T10:00:00Z");
+        let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+        runtime.foreground_visible = true;
+        let mut send_count = 0;
+
+        advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |_| {
+            send_count += 1;
+            Ok(())
+        });
+
+        assert_eq!(send_count, 0);
+        assert_eq!(runtime.notifications_sent_delta, 1);
+        assert_eq!(runtime.foreground_alerts.len(), 1);
+        assert_eq!(runtime.foreground_alerts[0].title, "站起来");
+        assert_eq!(runtime.foreground_alerts[0].message, "喝水走动");
+    }
+
+    #[test]
+    fn background_due_rule_uses_system_notification_without_foreground_alert() {
+        let now = parse("2026-07-11T10:00:00Z");
+        let mut runtime = runtime_with(interval_rule("2026-07-11T09:59:59Z"));
+        runtime.foreground_visible = false;
+        let mut send_count = 0;
+
+        advance_runtime(&mut runtime, parse("2026-07-11T09:59:59Z"), now, |_| {
+            send_count += 1;
+            Ok(())
+        });
+
+        assert_eq!(send_count, 1);
+        assert_eq!(runtime.foreground_alerts.len(), 0);
     }
 
     #[test]
@@ -601,6 +688,26 @@ mod tests {
             ),
             (0, 0)
         );
+    }
+
+    #[test]
+    fn taking_snapshot_consumes_foreground_alerts_once() {
+        let mut runtime = runtime_with(interval_rule("2026-07-11T10:01:00Z"));
+        runtime
+            .foreground_alerts
+            .push(HealthReminderForegroundAlert {
+                rule_id: "rule-1".into(),
+                title: "站起来".into(),
+                message: "喝水走动".into(),
+                triggered_at: "2026-07-11T10:00:00.000Z".into(),
+            });
+        let handle = test_handle(runtime);
+
+        let first = handle.take_snapshot().expect("首次快照应成功");
+        let second = handle.take_snapshot().expect("第二次快照应成功");
+
+        assert_eq!(first.foreground_alerts.len(), 1);
+        assert_eq!(second.foreground_alerts.len(), 0);
     }
 
     #[test]

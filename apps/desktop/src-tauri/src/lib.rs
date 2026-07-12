@@ -85,6 +85,14 @@ fn clear_health_reminder_runtime_error(
     scheduler.clear_runtime_error()
 }
 
+#[tauri::command]
+fn sync_health_reminder_window_state(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+    foreground_visible: bool,
+) -> Result<(), String> {
+    scheduler.sync_foreground_visible(foreground_visible)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -101,6 +109,7 @@ pub fn run() {
             load_app_state,
             save_app_state,
             sync_health_reminder_rules,
+            sync_health_reminder_window_state,
             take_health_reminder_runtime_snapshot
         ])
         .run(tauri::generate_context!())
