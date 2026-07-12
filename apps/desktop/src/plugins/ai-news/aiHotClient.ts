@@ -139,6 +139,10 @@ function decodeNewsItems(payload: unknown): AiNewsItem[] {
       return [];
     }
 
+    if (Number.isNaN(new Date(publishedAt).getTime())) {
+      return [];
+    }
+
     return [{
       id: readString(record, "id") ?? permalink,
       source,

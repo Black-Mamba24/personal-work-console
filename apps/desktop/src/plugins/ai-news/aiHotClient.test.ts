@@ -118,6 +118,38 @@ describe("aiHotClient", () => {
     ]);
   });
 
+  it("跳过 publishedAt 无法解析的每日资讯，并保留合法记录", async () => {
+    const result = await fetchDailyNews({
+      now: new Date("2026-07-12T02:30:00.000Z"),
+      transport: transport({
+        items: [
+          {
+            id: "valid-1",
+            source: "量子位",
+            title: "合法资讯",
+            summary: "合法摘要",
+            permalink: "https://aihot.virxact.com/items/valid-1",
+            publishedAt: "2026-07-12T01:00:00.000Z",
+            score: 99,
+          },
+          {
+            id: "malformed-1",
+            source: "异常来源",
+            title: "异常资讯",
+            summary: "异常摘要",
+            permalink: "https://aihot.virxact.com/items/malformed-1",
+            publishedAt: "not-a-date",
+            score: 88,
+          },
+        ],
+      }),
+    });
+
+    expect(result.groups[0].items).toEqual([
+      expect.objectContaining({ id: "valid-1", title: "合法资讯" }),
+    ]);
+  });
+
   it("只返回 score 有限数字的 TOP2 id，并在并列时保持原顺序", () => {
     expect(
       getTopScoredIds([
