@@ -27,6 +27,7 @@ import {
   updateLayout,
 } from "@pwc/workbench-core";
 import type { NotificationPermissionStatus, PlatformBridge } from "../app/platform";
+import { AiNewsPlugin } from "../plugins/ai-news/AiNewsPlugin";
 import { HealthReminderPlugin } from "../plugins/health/HealthReminderPlugin";
 import {
   calculateNextTriggerAt,
@@ -121,6 +122,15 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function createPluginSummary(pluginId: PluginId) {
+  if (pluginId === "ai-news") {
+    return {
+      lines: ["每日精选与热点追踪", "AIHot 公开资讯"],
+      accent: "ai-news",
+      primary: "刷新",
+      rows: ["每日资讯", "热点资讯"],
+    };
+  }
+
   if (pluginId === "json-tools") {
     return {
       lines: ["格式化、压缩与复制输出", "输入区与输出区占位"],
@@ -560,6 +570,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         "health-reminder": "not-added",
         "json-tools": "not-added",
         "qr-code-generator": "not-added",
+        "ai-news": "not-added",
       } satisfies Record<PluginId, "not-added" | "visible" | "hidden">;
     }
 
@@ -567,6 +578,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       "health-reminder": getPluginDrawerStatus(appState, "health-reminder"),
       "json-tools": getPluginDrawerStatus(appState, "json-tools"),
       "qr-code-generator": getPluginDrawerStatus(appState, "qr-code-generator"),
+      "ai-news": getPluginDrawerStatus(appState, "ai-news"),
     } satisfies Record<PluginId, "not-added" | "visible" | "hidden">;
   }, [appState]);
 
@@ -1026,6 +1038,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                         onGenerateSuccess={() => incrementDiagnosticCounter("qrGenerateOperations")}
                         platform={platform}
                       />
+                    </div>
+                  ) : instance.pluginId === "ai-news" ? (
+                    <div className="plugin-card__body plugin-card__body--ai-news">
+                      <AiNewsPlugin />
                     </div>
                   ) : (
                     <div className="plugin-card__body">
