@@ -19,13 +19,21 @@ const resizeObserverState = vi.hoisted(() => ({
 }));
 
 const aiNewsRenderMock = vi.hoisted(() => vi.fn());
+const aiNewsUnmountMock = vi.hoisted(() => vi.fn());
 
-vi.mock("../plugins/ai-news/AiNewsPlugin", () => ({
-  AiNewsPlugin: () => {
-    aiNewsRenderMock();
-    return <div>AI资讯测试组件</div>;
-  },
-}));
+vi.mock("../plugins/ai-news/AiNewsPlugin", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
+
+  return {
+    AiNewsPlugin: () => {
+      React.useEffect(() => () => {
+        aiNewsUnmountMock();
+      }, []);
+      aiNewsRenderMock();
+      return <div>AI资讯测试组件</div>;
+    },
+  };
+});
 
 vi.mock("../plugins/qr/qrTools", async () => {
   const actual = await vi.importActual<typeof import("../plugins/qr/qrTools")>("../plugins/qr/qrTools");
@@ -558,6 +566,29 @@ describe("WorkbenchPage", () => {
     expect(screen.getByLabelText("工作台")).toHaveTextContent("AI资讯");
     expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
     expect(aiNewsRenderMock).toHaveBeenCalled();
+  });
+
+  it("移除 AI资讯 后卸载插件组件并回到可恢复状态", async () => {
+    aiNewsRenderMock.mockClear();
+    aiNewsUnmountMock.mockClear();
+
+    render(<WorkbenchPage platform={bridge()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 AI资讯" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "打开 AI资讯 菜单" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "从工作台移除" }));
+
+    await waitFor(() => expect(aiNewsUnmountMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AI资讯测试组件")).not.toBeInTheDocument();
+
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "打开插件库" }));
+
+    expect(screen.getByRole("button", { name: "恢复 AI资讯" })).toBeInTheDocument();
   });
 
   it("已添加插件不会重复添加第二个实例", async () => {

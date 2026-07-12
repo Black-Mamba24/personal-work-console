@@ -91,7 +91,9 @@ export function AiNewsPlugin({
   const [dailyState, setDailyState] = useState<RemoteState<DailyNewsResult>>(initialState);
   const [hotState, setHotState] = useState<RemoteState<AiHotTopic[]>>(initialState);
   const [hotPage, setHotPage] = useState(1);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const mountedRef = useRef(false);
+  const initialRefreshStartedRef = useRef(false);
   const dailyRequestRef = useRef(0);
   const hotRequestRef = useRef(0);
 
@@ -135,7 +137,10 @@ export function AiNewsPlugin({
 
   useEffect(() => {
     mountedRef.current = true;
-    refreshAll();
+    if (!initialRefreshStartedRef.current) {
+      initialRefreshStartedRef.current = true;
+      refreshAll();
+    }
     const timer = window.setInterval(refreshAll, refreshIntervalMs);
 
     return () => {
@@ -151,6 +156,17 @@ export function AiNewsPlugin({
     }
     void loadHot();
   };
+
+  const handleOpenLink = useCallback(async (url: string) => {
+    setLinkError(null);
+    try {
+      await openLink(url);
+    } catch {
+      if (mountedRef.current) {
+        setLinkError("无法打开链接");
+      }
+    }
+  }, [openLink]);
 
   const hotItems = hotState.data ?? [];
   const totalHotPages = Math.max(1, Math.ceil(hotItems.length / HOT_PAGE_SIZE));
@@ -171,15 +187,16 @@ export function AiNewsPlugin({
           刷新AI资讯
         </button>
       </div>
+      {linkError ? <p className="ai-news__state ai-news__state--error">{linkError}</p> : null}
 
       {activeTab === "daily" ? (
-        <DailyNewsView onOpenLink={openLink} state={dailyState} />
+        <DailyNewsView onOpenLink={handleOpenLink} state={dailyState} />
       ) : (
         <HotNewsView
           currentPage={hotPage}
           items={visibleHotItems}
           onNext={() => setHotPage((page) => Math.min(totalHotPages, page + 1))}
-          onOpenLink={openLink}
+          onOpenLink={handleOpenLink}
           onPrevious={() => setHotPage((page) => Math.max(1, page - 1))}
           state={hotState}
           totalPages={totalHotPages}

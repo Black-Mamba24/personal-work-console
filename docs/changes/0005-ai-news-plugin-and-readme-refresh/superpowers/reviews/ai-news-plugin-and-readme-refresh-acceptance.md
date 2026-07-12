@@ -16,6 +16,9 @@
 4. Tauri AIHot `reqwest` client 增加固定 10 秒 timeout。
 5. Tauri 新增 `open_aihot_url` command，只允许打开 `https://aihot.virxact.com/` host 的 URL，并加入 `generate_handler!`。
 6. 同步更新 Change 0005 README、`docs/README.md` 和根 `AGENTS.md` 的状态与文件路由。
+7. 修复 React `StrictMode` 开发态下首次刷新重复触发的问题，确保首次挂载只刷新一轮。
+8. 捕获 AIHot 标题链接打开失败并显示 `无法打开链接`，避免未处理的 Promise rejection。
+9. 补充 AI资讯 从工作台移除后的卸载回归测试，保护“可添加/已隐藏状态不刷新”的边界。
 
 ## 测试命令
 
@@ -43,13 +46,13 @@ PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/b
 PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:/Users/ssry/project/personal-work-console/.worktrees/codex/0005-ai-news-plugin/node_modules/.bin:$PATH vitest --run src/plugins/ai-news/aiHotClient.test.ts src/plugins/ai-news/AiNewsPlugin.test.tsx
 ```
 
-结果：通过，`apps/desktop` 2 个测试文件、23 个测试全部通过。
+结果：通过，`apps/desktop` 2 个测试文件、26 个测试全部通过。
 
 ```bash
 PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:/Users/ssry/project/personal-work-console/.worktrees/codex/0005-ai-news-plugin/node_modules/.bin:$PATH vitest --run
 ```
 
-结果：通过，`apps/desktop` 11 个测试文件、108 个测试全部通过。
+结果：通过，`apps/desktop` 11 个测试文件、112 个测试全部通过。
 
 ```bash
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib

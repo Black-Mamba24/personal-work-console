@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -94,6 +95,24 @@ describe("AiNewsPlugin", () => {
     expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(1);
   });
 
+  it("StrictMode 下首次挂载仍只刷新一次", async () => {
+    const mockedTransport = transport();
+
+    render(
+      <StrictMode>
+        <AiNewsPlugin transport={mockedTransport} />
+      </StrictMode>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
+    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(1);
+  });
+
   it("首次挂载立即刷新每日资讯和热点资讯，并加粗每日 score TOP2 标题", async () => {
     const mockedTransport = transport();
 
@@ -134,6 +153,25 @@ describe("AiNewsPlugin", () => {
     expect(openLink).toHaveBeenCalledWith("https://aihot.virxact.com/items/today-a");
   });
 
+  it("标题链接打开失败时显示错误状态", async () => {
+    const mockedTransport = transport();
+    const openLink = vi.fn(async () => {
+      throw new Error("open failed");
+    });
+
+    render(
+      <AiNewsPlugin
+        now={() => new Date("2026-07-12T02:30:00.000Z")}
+        openLink={openLink}
+        transport={mockedTransport}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole("link", { name: "今日高分" }));
+
+    expect(await screen.findByText("无法打开链接")).toBeInTheDocument();
+  });
+
   it("每 5 分钟自动刷新每日资讯和热点资讯", async () => {
     vi.useFakeTimers();
     const mockedTransport = transport();
@@ -157,6 +195,32 @@ describe("AiNewsPlugin", () => {
 
     expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(2);
     expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(2);
+  });
+
+  it("卸载后停止自动刷新", async () => {
+    vi.useFakeTimers();
+    const mockedTransport = transport();
+
+    const { unmount } = render(
+      <AiNewsPlugin
+        now={() => new Date("2026-07-12T02:30:00.000Z")}
+        refreshIntervalMs={300_000}
+        transport={mockedTransport}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    unmount();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300_000);
+    });
+
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
+    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(1);
   });
 
   it("手动刷新只刷新当前 Tab", async () => {
