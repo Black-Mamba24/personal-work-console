@@ -13,7 +13,7 @@
 - Change ID 固定为 `0004-workbench-experience-and-brand-refresh`。
 - 唯一实施依据是 `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md`。
 - 原生调度只允许新增 `serde`、`serde_json` 和 `chrono`；不新增异步运行时、状态管理库、数据库、动画库、云服务或独立后台服务。
-- Tauri identifier 必须保持 `com.personalworkconsole.desktop`。
+- Task 14 起 Tauri identifier 必须为 `com.peanutdesktop.desktop`；`com.personalworkconsole.desktop` 只作为旧数据迁移来源。
 - 默认窗口必须为 `1500×1000`，不新增最小尺寸。
 - 所有新文档与代码注释使用中文；协议字段、API 名称和错误原文可保留英文。
 - 每项行为变更先写失败测试，再做最小实现；每个任务结束时单独提交。
@@ -3146,3 +3146,191 @@ Expected: PASS。
 - [x] **Step 5: 全量验证、构建、安装和记录**
 
 运行 Workbench 测试、前端全量测试、共享包测试、TypeScript、Vite、Rust 测试、`cargo check` 和 Tauri release build。执行 `scripts/install-local-macos.sh` 安装到 `/Applications` 后验证旧 app 不再出现在 `mdfind` 结果中，并记录第四轮验收结果。
+
+## Task 14: 第五轮验收修复：切换通知身份并迁移旧数据
+
+**Goal:** 使用新的 bundle identifier 建立新的 macOS 通知身份，同时把旧 `com.personalworkconsole.desktop` 数据迁移到新 `com.peanutdesktop.desktop` 数据目录。
+
+**Architecture:** 只改三类边界：Tauri 配置、Rust 状态读取入口、本地安装脚本。状态迁移集中在 `load_app_state` 前置步骤，React、插件层和健康提醒调度不新增迁移逻辑。
+
+**Dependencies:** Task 13 已完成；当前图标资源 `peanut-desktop-v2.icns` 正确，旧 identifier 已被证明仍会让 macOS 通知显示旧身份图标。
+
+**Stop condition:** 如果需要清空系统通知权限、删除用户数据、重写健康提醒调度器或新增后台常驻进程，停止并重新评审。
+
+- [x] **Step 1: 写旧数据迁移 RED 测试**
+
+在 `apps/desktop/src-tauri/src/lib.rs` 的测试模块中新增测试，覆盖：
+
+```rust
+#[test]
+fn legacy_state_path_uses_old_identifier_next_to_current_identifier() {
+    let current = PathBuf::from("/tmp/app-data/com.peanutdesktop.desktop/app-state.json");
+
+    let legacy = legacy_data_file_path(&current).expect("应推导旧状态路径");
+
+    assert_eq!(
+        legacy,
+        PathBuf::from("/tmp/app-data/com.personalworkconsole.desktop/app-state.json")
+    );
+}
+
+#[test]
+fn migrate_legacy_state_copies_old_state_when_current_missing() {
+    let dir = unique_test_dir();
+    let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+    let legacy = dir
+        .join("com.personalworkconsole.desktop")
+        .join("app-state.json");
+    fs::create_dir_all(legacy.parent().expect("旧目录应存在")).expect("应创建旧目录");
+    fs::write(&legacy, r#"{"workspace":{"id":"main"}}"#).expect("应写入旧状态");
+
+    migrate_legacy_app_state_if_needed(&current, &legacy).expect("应迁移旧状态");
+
+    assert_eq!(
+        fs::read_to_string(&current).expect("应读取新状态"),
+        r#"{"workspace":{"id":"main"}}"#
+    );
+
+    fs::remove_dir_all(dir).expect("应清理测试目录");
+}
+
+#[test]
+fn migrate_legacy_state_does_not_overwrite_existing_current_state() {
+    let dir = unique_test_dir();
+    let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+    let legacy = dir
+        .join("com.personalworkconsole.desktop")
+        .join("app-state.json");
+    fs::create_dir_all(current.parent().expect("新目录应存在")).expect("应创建新目录");
+    fs::create_dir_all(legacy.parent().expect("旧目录应存在")).expect("应创建旧目录");
+    fs::write(&current, r#"{"workspace":{"id":"new"}}"#).expect("应写入新状态");
+    fs::write(&legacy, r#"{"workspace":{"id":"old"}}"#).expect("应写入旧状态");
+
+    migrate_legacy_app_state_if_needed(&current, &legacy).expect("迁移应跳过已有新状态");
+
+    assert_eq!(
+        fs::read_to_string(&current).expect("应读取新状态"),
+        r#"{"workspace":{"id":"new"}}"#
+    );
+
+    fs::remove_dir_all(dir).expect("应清理测试目录");
+}
+
+#[test]
+fn migrate_legacy_state_is_noop_when_legacy_missing() {
+    let dir = unique_test_dir();
+    let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+    let legacy = dir
+        .join("com.personalworkconsole.desktop")
+        .join("app-state.json");
+
+    migrate_legacy_app_state_if_needed(&current, &legacy).expect("旧状态缺失时应静默跳过");
+
+    assert!(!current.exists(), "旧状态缺失时不应创建新状态");
+
+    if dir.exists() {
+        fs::remove_dir_all(dir).expect("应清理测试目录");
+    }
+}
+```
+
+Run:
+
+```bash
+cargo test legacy_state --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+Expected: FAIL，原因是 `legacy_data_file_path` 和 `migrate_legacy_app_state_if_needed` 尚未实现。
+
+- [x] **Step 2: 实现最小迁移逻辑**
+
+修改 `apps/desktop/src-tauri/src/lib.rs`：
+
+- 新增 `const LEGACY_BUNDLE_IDENTIFIER: &str = "com.personalworkconsole.desktop";`
+- 新增 `legacy_data_file_path(current_path: &Path) -> Option<PathBuf>`，从新状态路径的父目录再上一级拼旧 identifier。
+- 新增 `migrate_legacy_app_state_if_needed(current_path: &Path, legacy_path: &Path) -> Result<(), String>`。
+- 在 `load_app_state` 中读取新状态前调用迁移；`save_app_state` 不反写旧目录。
+
+Run:
+
+```bash
+cargo test legacy_state --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+Expected: PASS。
+
+- [x] **Step 3: 更新 bundle 配置与安装脚本**
+
+修改：
+
+- `apps/desktop/src-tauri/tauri.conf.json`：`identifier` 改为 `com.peanutdesktop.desktop`，`version` 改为 `0.1.3`。
+- `apps/desktop/package.json` 与根 `package-lock.json`：桌面 app 版本改为 `0.1.3`。
+- `scripts/install-local-macos.sh`：安装前同时退出 `com.peanutdesktop.desktop` 和 `com.personalworkconsole.desktop`。
+
+Run:
+
+```bash
+node - <<'NODE'
+const c = require('./apps/desktop/src-tauri/tauri.conf.json');
+const w = c.app.windows[0];
+if (c.productName !== '花生桌面') process.exit(1);
+if (c.identifier !== 'com.peanutdesktop.desktop') process.exit(1);
+if (c.version !== '0.1.3') process.exit(1);
+if (w.title !== '花生桌面' || w.width !== 1500 || w.height !== 1000) process.exit(1);
+const resources = JSON.stringify(c.bundle.resources);
+if (!resources.includes('peanut-desktop-v2.icns')) process.exit(1);
+NODE
+bash -n scripts/install-local-macos.sh
+```
+
+Expected: PASS。
+
+- [x] **Step 4: 全量验证与 release build**
+
+Run:
+
+```bash
+for dir in packages/plugin-contract packages/storage packages/workbench-core apps/desktop; do
+  (cd "$dir" && node ../../node_modules/vitest/vitest.mjs --run)
+done
+(cd apps/desktop && node ../../node_modules/typescript/bin/tsc --noEmit)
+(cd apps/desktop && node ../../node_modules/vite/bin/vite.js build)
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+(cd apps/desktop && node ../../node_modules/@tauri-apps/cli/tauri.js build --config '{"build":{"beforeBuildCommand":""}}')
+```
+
+Expected: 全部 exit 0。
+
+- [x] **Step 5: 安装到本地并验证**
+
+Run:
+
+```bash
+scripts/install-local-macos.sh
+plutil -extract CFBundleIdentifier raw -o - /Applications/花生桌面.app/Contents/Info.plist
+plutil -extract CFBundleIconFile raw -o - /Applications/花生桌面.app/Contents/Info.plist
+test -f "/Applications/花生桌面.app/Contents/Resources/peanut-desktop-v2.icns"
+shasum -a 256 apps/desktop/src-tauri/icons/icon.icns "/Applications/花生桌面.app/Contents/Resources/peanut-desktop-v2.icns"
+mdfind "kMDItemCFBundleIdentifier == 'com.peanutdesktop.desktop'"
+test -f "$HOME/Library/Application Support/com.peanutdesktop.desktop/app-state.json"
+```
+
+Expected:
+
+- `CFBundleIdentifier` 输出 `com.peanutdesktop.desktop`。
+- `CFBundleIconFile` 输出 `peanut-desktop-v2.icns`。
+- 两个图标哈希一致。
+- `mdfind` 至少包含 `/Applications/花生桌面.app`。
+- 旧数据存在时，新数据目录已生成 `app-state.json`。
+
+- [x] **Step 6: 记录第五轮验收结果**
+
+更新：
+
+- `docs/changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md`
+- `docs/changes/0004-workbench-experience-and-brand-refresh/README.md`
+- `docs/README.md`
+- 根 `AGENTS.md` 的当前 0004 路由描述如需调整，保持指向当前增量 PRD、spec、plan。
+
+记录实际命令、exit code、Info.plist 输出、哈希和剩余风险：新 identifier 需要用户在 macOS 中重新授权通知；最终通知左侧图标由用户下一次系统通知目视验收。

@@ -17,7 +17,7 @@ PRD 用于表达产品需求，不直接指导 Codex 编写代码。“增量”
    - 状态：迁移完成；验收结果见[文档迭代目录验收记录](changes/0003-document-iteration-structure/superpowers/reviews/document-iteration-acceptance.md)
 4. [Change 0004：工作台体验与品牌更新](changes/0004-workbench-experience-and-brand-refresh/README.md)
    - 父迭代：`0003-document-iteration-structure`
-   - 状态：实现中；第四轮验收修复已构建并安装，原生提醒调度和本地通知图标注册链路已有验证证据，待用户目视确认后台通知图标以及剩余真实 UI 人工验收，证据见[部分验收记录](changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
+   - 状态：实现中；第五轮验收修复已构建并安装，bundle identifier 已切换为 `com.peanutdesktop.desktop` 并完成旧数据迁移验证，待用户重新授权后目视确认后台通知图标以及剩余真实 UI 人工验收，证据见[部分验收记录](changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
 
 ## 当前产品需求参考
 

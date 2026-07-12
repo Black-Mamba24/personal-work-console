@@ -3,7 +3,7 @@
 - 验收日期：2026-07-11
 - 分支：`codex/0004-workbench-experience`
 - 结论：部分通过，change 保持“实现中”
-- 当前阻塞项：原生提醒调度已经实现，并通过前台、最小化、隐藏、完全退出/重启的真实 `.app` 验收；但 Mac 睡眠、系统设置中关闭/恢复通知、真实 UI 编辑/删除临界规则、剪贴板与二维码图片粘贴等人工项尚未完整执行。未执行前不得把 Change 0004 标记为完成。
+- 当前阻塞项：原生提醒调度已经实现，并通过前台、最小化、隐藏、完全退出/重启的真实 `.app` 验收；第五轮已切换到新 bundle identifier 并迁移旧数据，但新 identifier 的 macOS 通知授权、后台通知图标最终外观、Mac 睡眠、系统设置中关闭/恢复通知、真实 UI 编辑/删除临界规则、剪贴板与二维码图片粘贴等人工项尚未完整执行。未执行前不得把 Change 0004 标记为完成。
 
 ## 自动化与构建
 
@@ -292,3 +292,83 @@
 
 1. 健康提醒“新增提醒”所在顶部工具行应明显比上一版更紧凑。
 2. 将花生桌面最小化或隐藏，等待一条健康提醒到期；macOS 系统通知左侧应用图标应显示最新花生图标。
+
+---
+
+## 2026-07-12 第五轮验收修复记录
+
+- 分支：`codex/0004-workbench-experience`
+- 安装版本：`0.1.3`
+- 本轮结论：旧通知图标问题已从“继续刷新旧 identifier”调整为“新 bundle identifier + 旧数据迁移”。当前 release build 已安装到 `/Applications/花生桌面.app`，`CFBundleIdentifier=com.peanutdesktop.desktop`，旧状态文件已迁移到新数据目录。最终通知横幅左侧图标仍需用户在新 identifier 授权通知后目视确认。
+
+### 根因与修复
+
+1. 前几轮已验证 bundle 内 `peanut-desktop-v2.icns` 是新花生图标，且 macOS 通知发送路径已显式传入该资源；用户截图仍显示旧图标，说明左侧通知图标不是单条通知图片参数能可靠覆盖的内容。
+2. 保持 `com.personalworkconsole.desktop` 的前提已被复验证伪。该 identifier 已承载过旧品牌通知身份，继续刷新资源、LaunchServices 或通知发送参数都没有闭环。
+3. 初始候选 `com.peanutdesktop.app` 在 Tauri release build 中出现警告：以 `.app` 结尾会和 macOS 应用包扩展冲突。最终改为 `com.peanutdesktop.desktop`。
+4. 为避免更换 identifier 造成用户布局丢失，Rust 状态读取入口新增旧数据迁移：新 `app-state.json` 不存在且旧 `com.personalworkconsole.desktop/app-state.json` 存在时复制一次；新文件已存在时不覆盖；旧目录不删除。
+5. 安装脚本安装前同时尝试退出 `com.peanutdesktop.desktop` 和 `com.personalworkconsole.desktop`，保留第四轮旧 app 清理、覆盖安装、LaunchServices 注册和 NotificationCenter 重启流程。
+
+### TDD 证据
+
+RED：
+
+```bash
+cargo test legacy_state --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+结果：exit 101，失败原因为 `unresolved imports super::legacy_data_file_path, super::migrate_legacy_app_state_if_needed`，符合“测试先于实现”的预期。
+
+GREEN：
+
+```bash
+cargo test legacy_state --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+结果：exit 0，4 项迁移测试通过：
+
+- `legacy_state_path_uses_old_identifier_next_to_current_identifier`
+- `migrate_legacy_state_copies_old_state_when_current_missing`
+- `migrate_legacy_state_does_not_overwrite_existing_current_state`
+- `migrate_legacy_state_is_noop_when_legacy_missing`
+
+### 自动化与构建
+
+以下命令均在第五轮修改后重新执行，且使用 Codex bundled Node，因为当前 shell 无系统 `node` / `npm`：
+
+- 配置静态检查：exit 0，断言 `productName=花生桌面`、`identifier=com.peanutdesktop.desktop`、`version=0.1.3`、窗口 `1500×1000`、资源包含 `peanut-desktop-v2.icns`。
+- `bash -n scripts/install-local-macos.sh`：exit 0。
+- `packages/plugin-contract`：1 个测试文件、3 项测试通过。
+- `packages/storage`：1 个测试文件、9 项测试通过。
+- `packages/workbench-core`：1 个测试文件、17 项测试通过。
+- `apps/desktop`：10 个测试文件、105 项测试通过。
+- `tsc --noEmit`（`apps/desktop`）：exit 0。
+- `vite build`（`apps/desktop`）：exit 0，1889 个模块完成转换。
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`：exit 0，23 项 Rust 测试通过。
+- `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`：exit 0。
+- `tauri build --config '{"build":{"beforeBuildCommand":""}}'`：exit 0，生成 `apps/desktop/src-tauri/target/release/bundle/macos/花生桌面.app`，最终 `com.peanutdesktop.desktop` 构建无 `.app` 后缀警告。
+
+### 安装与迁移验证
+
+首次第五轮安装前状态：
+
+- `~/Library/Application Support/com.personalworkconsole.desktop/app-state.json` 存在，大小 2259 bytes。
+- `~/Library/Application Support/com.peanutdesktop.desktop/app-state.json` 不存在。
+
+安装后状态：
+
+- 安装路径：`/Applications/花生桌面.app`
+- `CFBundleIdentifier = com.peanutdesktop.desktop`
+- `CFBundleIconFile = peanut-desktop-v2.icns`
+- `CFBundleDisplayName = 花生桌面`
+- `CFBundleName = 花生桌面`
+- 源码 `apps/desktop/src-tauri/icons/icon.icns` 与安装包 `Contents/Resources/peanut-desktop-v2.icns` 的 SHA-256 均为 `add697fd58d803349c780bfc6e897527ec6ebf53467467770ac152fb0dc1c6e4`。
+- `mdfind "kMDItemCFBundleIdentifier == 'com.peanutdesktop.desktop'"` 返回 `/Applications/花生桌面.app`。
+- LaunchServices dump 中 `/Applications/花生桌面.app` 的 `activityTypes` 包含 `NOTIFICATION#:com.peanutdesktop.desktop`，且 `CFBundleIconFile=peanut-desktop-v2.icns`、`CFBundleShortVersionString=0.1.3`。
+- `~/Library/Application Support/com.peanutdesktop.desktop/app-state.json` 已创建，大小 2259 bytes，证明旧状态已迁移到新 identifier 数据目录。
+
+### 待用户复验
+
+1. 新 identifier 会被 macOS 视为新通知应用，可能需要用户重新允许通知。授权后等待一条后台健康提醒，系统通知左侧应用图标应显示最新花生图标。
+2. 健康提醒“新增提醒”所在顶部工具行应保持 26px 紧凑视觉。
+3. 剩余 Change 0004 真实人工验收仍未收口：Mac 睡眠、系统设置中关闭/恢复通知、真实 UI 临界编辑/删除、文件选择、布局重启恢复，以及二维码真实剪贴板路径。

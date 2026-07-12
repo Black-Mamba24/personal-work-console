@@ -123,7 +123,7 @@ PRD 是产品参考文档，不是指导 Codex 编写代码的实施文档；但
 ### 3.7 产品品牌
 
 - 所有用户可见名称统一改为“花生桌面”，包括 macOS 应用名称、`.app` 文件名、窗口标题和应用界面标题；用户界面不再展示 Personal Work Console 作为产品名。
-- 保留现有内部 bundle identifier 和本地数据路径，确保升级后继续读取原有工作台、插件配置和健康提醒数据，不把更名后的版本识别为一款全新应用。
+- 本 change 最终使用新的内部 bundle identifier `com.peanutdesktop.desktop`，用于建立全新的 macOS 通知身份；同时必须迁移旧数据目录，确保升级后继续读取原有工作台、插件配置和健康提醒数据。
 - Logo 使用可爱花生作为突出主体，保留简洁表情和小皇冠。
 - Logo 采用少量扁平色、强轮廓和清晰剪影，缩小到 App 图标尺寸后仍可识别。
 - 最终品牌资产不得包含 AI 水印、签名或生成平台标记。
@@ -250,6 +250,34 @@ PRD 是产品参考文档，不是指导 Codex 编写代码的实施文档；但
 - 本次不为每条健康提醒配置不同图标；所有健康提醒系统通知统一使用 `.app` bundle 内的最新花生图标资源。
 - 如果安装包缺少该图标资源，应把通知发送视为运行时错误并在应用恢复可见后暴露，而不是静默使用旧图标。
 
+### 3.12 2026-07-12 第五轮验收修复增量
+
+本节记录用户对第三、四轮修复后的复验结果，并取代 3.10.3 与 3.11.3 中“不得更换 bundle identifier / 保持 `com.personalworkconsole.desktop`”的约束。前几轮保留 identifier 的目标是保护数据连续性和通知授权，但真实验收已证明该假设不能解决 macOS 通知左侧旧图标问题。
+
+#### 3.12.1 macOS 通知身份切换
+
+- 用户在重新安装后，非聚焦 macOS 系统通知左侧仍显示旧图标。
+- 已确认安装包内 `peanut-desktop-v2.icns` 是最新花生图标，且健康提醒发送路径已显式传入该资源；继续修改通知图片参数不再是根因修复。
+- 产品最终要求把花生桌面的 bundle identifier 改为 `com.peanutdesktop.desktop`，让 macOS 把它识别为新的通知应用身份；不使用 `.app` 结尾的 identifier，避免与 macOS 应用包扩展产生语义冲突。
+- 更换 identifier 后，用户可能需要重新允许系统通知；这是本轮可接受代价，不额外弹出自定义解释弹窗。
+- 通知内容、健康提醒规则、前台 Toast、最小化/隐藏提醒边界保持不变。
+
+#### 3.12.2 旧数据迁移
+
+- 旧数据目录为 `com.personalworkconsole.desktop` 对应的 Tauri app data 目录；新数据目录为 `com.peanutdesktop.desktop` 对应目录。
+- 首次使用新 identifier 启动时，如果新目录中还没有 `app-state.json`，但旧目录存在 `app-state.json`，应用必须把旧文件复制到新目录。
+- 如果新目录已经存在 `app-state.json`，不得用旧数据覆盖新数据。
+- 迁移只复制工作台状态文件，不删除旧目录、不清空旧通知权限、不删除用户提醒规则。
+- 迁移失败时不能静默重置工作台，应返回可见错误，让用户知道状态文件读取失败。
+- 后续保存只写入新 identifier 对应的数据目录。
+
+#### 3.12.3 本地安装与验收
+
+- 本地安装脚本必须能退出旧 identifier 与新 identifier 对应的运行中应用，避免覆盖安装时仍有旧进程持有资源。
+- 安装完成后 `/Applications/花生桌面.app/Contents/Info.plist` 的 `CFBundleIdentifier` 必须为 `com.peanutdesktop.desktop`，`CFBundleIconFile` 必须为 `peanut-desktop-v2.icns`。
+- macOS Spotlight/LaunchServices 中新安装 app 应按 `com.peanutdesktop.desktop` 注册。
+- 用户重新授权通知后，健康提醒后台系统通知左侧图标应展示最新花生图标。
+
 ## 4. 非目标
 
 - 不借品牌更名扩大 MVP 产品边界。
@@ -261,7 +289,7 @@ PRD 是产品参考文档，不是指导 Codex 编写代码的实施文档；但
 - 不为原生提醒调度新增第二个持久化状态文件，也不把整个工作台状态改由原生层管理。
 - 不补发系统睡眠或应用未运行期间错过的提醒。
 - 不直接复制 iconfont 或其他第三方平台的未授权图标资源；只参考图标语义和线性风格。
-- 不通过更换 bundle identifier、清空用户通知授权或删除用户数据来规避 macOS 通知图标缓存。
+- 不清空用户通知授权或删除用户数据来规避 macOS 通知图标缓存；第五轮已批准的 bundle identifier 切换必须通过旧数据迁移保护用户状态。
 - 不把被移除插件的数据删除；插件库状态简化只改变用户看见的分类和文案。
 - 不回写 Change 0001–0003 的历史 PRD、spec、plan 或 review。
 
@@ -327,8 +355,8 @@ PRD 是产品参考文档，不是指导 Codex 编写代码的实施文档；但
 ### 5.5 品牌与文档
 
 - macOS 应用名称、`.app` 文件名、窗口标题和界面标题均为“花生桌面”。
-- bundle identifier 与本地数据路径保持不变，升级后可以读取原有工作台数据。
+- bundle identifier 为 `com.peanutdesktop.desktop`；从旧版本升级后可以迁移并读取 `com.personalworkconsole.desktop` 下的原有工作台数据。
 - App 图标使用已确认的皇冠花生方向，在小尺寸下主体可辨识，且不包含 AI 水印、签名或平台标记。
 - 健康提醒系统通知使用最新“花生桌面”应用图标，不继续显示旧图标。
 - Change 0004 只保留本次增量 PRD；spec 可在不要求实施者自行拼接 PRD 的情况下独立指导编码和验证。
-- `0.1.2` 安装包保持 `com.personalworkconsole.desktop`，`CFBundleIconFile` 使用新的版本化资源名，后台系统通知展示当前花生图标。
+- `0.1.3` 安装包使用 `com.peanutdesktop.desktop`，`CFBundleIconFile` 使用 `peanut-desktop-v2.icns`，后台系统通知展示当前花生图标。

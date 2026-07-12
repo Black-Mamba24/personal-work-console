@@ -840,3 +840,123 @@ Rust 调度器继续是健康提醒到期检查和后台系统通知的唯一发
 - 第三轮“只改发送路径”的假设已被本机证据修正，本轮处理 bundle 身份污染这个更底层原因。
 - 不通过更换 identifier 破坏旧数据目录和已有通知权限身份。
 - 安装清理只处理旧品牌 app 与构建残留，不清理系统通知权限、应用数据或用户规则。
+
+## 21. 2026-07-12 第五轮验收修复技术规格
+
+本节取代第 18.2、18.5、19.2、19.6、20.2、20.4、20.6 中“保持 identifier 不变 / 不更换 bundle identifier”的约束。旧约束的目标是保护数据和通知授权，但真实验收已证明它无法解决 macOS 通知左侧旧图标问题；当前实施以本节为准。
+
+### 21.1 问题与证据
+
+- 用户重新安装并复验后，macOS 非聚焦系统通知左侧仍显示旧图标。
+- 已安装 `/Applications/花生桌面.app/Contents/Resources/peanut-desktop-v2.icns` 与源码图标哈希一致，资源不是旧图。
+- 第三轮已经绕过 Tauri notification builder，macOS 下直接调用 `mac-notification-sys` 并传入 `app_icon`，但用户截图仍显示旧图标。
+- Tauri 构建对以 `.app` 结尾的 bundle identifier 给出 macOS 扩展冲突警告；新 identifier 因此使用 `com.peanutdesktop.desktop`。
+- 因此通知左侧 app identity icon 不是单条通知图片参数能可靠覆盖的内容，而是 macOS 对 bundle identifier 级应用通知身份的缓存或注册结果。
+
+### 21.2 决策与范围
+
+范围：
+
+- Tauri bundle identifier 从 `com.personalworkconsole.desktop` 改为 `com.peanutdesktop.desktop`。
+- 桌面应用版本提升为 `0.1.3`。
+- 保持用户可见产品名、窗口标题和 `.app` 名称为“花生桌面”。
+- 保持 `CFBundleIconFile=peanut-desktop-v2.icns`，并继续把当前花生图标作为 bundle 资源打包。
+- 新 identifier 首次读取状态时，从旧 identifier 数据目录复制 `app-state.json` 到新数据目录。
+- 本地安装脚本同时尝试退出旧 identifier 和新 identifier 对应的应用。
+
+非目标：
+
+- 不清空 macOS 通知权限数据库。
+- 不删除旧 `com.personalworkconsole.desktop` 数据目录。
+- 不删除用户健康提醒规则、工作台布局、插件配置或锁定状态。
+- 不新增通知队列、后台常驻进程或第二状态文件。
+- 不为每条提醒配置单独图标。
+
+### 21.3 配置要求
+
+`apps/desktop/src-tauri/tauri.conf.json`：
+
+- `identifier` 必须为 `com.peanutdesktop.desktop`。
+- `version` 必须为 `0.1.3`。
+- `productName` 继续为 `花生桌面`。
+- `bundle.resources` 继续包含 `icons/icon.icns` 到 `peanut-desktop-v2.icns` 的映射。
+- `bundle.macOS.infoPlist` 继续指向 `Info.plist`。
+
+`apps/desktop/package.json` 与根 `package-lock.json` 中桌面 app 版本同步为 `0.1.3`。
+
+构建后的 `/Applications/花生桌面.app/Contents/Info.plist` 必须满足：
+
+- `CFBundleIdentifier=com.peanutdesktop.desktop`
+- `CFBundleIconFile=peanut-desktop-v2.icns`
+- `CFBundleDisplayName=花生桌面`
+- `CFBundleName=花生桌面`
+
+### 21.4 旧数据迁移
+
+Rust 状态读取层负责迁移，React 和插件层不新增迁移逻辑。
+
+常量：
+
+- 当前 identifier：`com.peanutdesktop.desktop`
+- 旧 identifier：`com.personalworkconsole.desktop`
+- 状态文件名：`app-state.json`
+
+迁移流程：
+
+1. `load_app_state` 先通过 Tauri `app.path().app_data_dir()` 获取新 identifier 的数据目录，并得到新状态文件路径。
+2. 由新状态文件路径推导同一 app data 根目录下旧 identifier 的状态文件路径：`<app_data_root>/com.personalworkconsole.desktop/app-state.json`。
+3. 如果新状态文件已存在，直接读取新文件，不读取也不覆盖旧文件。
+4. 如果新状态文件不存在，旧状态文件存在，则先创建新父目录，再复制旧状态文件到新路径。
+5. 复制完成后继续读取新状态文件。
+6. 如果旧状态文件不存在，保持现有行为，返回 `None`。
+7. 如果创建目录或复制文件失败，返回错误字符串；不得静默创建空工作台状态。
+
+`save_app_state` 只写入新 identifier 的数据目录，不反向写旧目录。
+
+### 21.5 本地安装脚本
+
+`scripts/install-local-macos.sh` 必须：
+
+1. 尝试退出 `com.peanutdesktop.desktop`。
+2. 尝试退出 `com.personalworkconsole.desktop`。
+3. 保留第四轮对旧 `/Applications/Personal Work Console.app` 和构建残留的清理逻辑。
+4. 覆盖安装 `/Applications/花生桌面.app`。
+5. 重新注册 `/Applications/花生桌面.app`。
+6. 重启 NotificationCenter。
+7. 打开新版 app。
+
+脚本不得删除 `~/Library/Application Support/com.personalworkconsole.desktop` 或 `~/Library/Application Support/com.peanutdesktop.desktop`。
+
+### 21.6 测试与验收
+
+必须新增 Rust 单元测试覆盖：
+
+- 新状态文件缺失且旧状态文件存在时，迁移复制旧内容。
+- 新状态文件已存在时，迁移不覆盖新内容。
+- 旧状态文件缺失时，迁移保持 no-op。
+- 从新状态路径推导出的旧状态路径使用 `com.personalworkconsole.desktop`，且文件名仍为 `app-state.json`。
+
+必须运行：
+
+- Rust 迁移单测先 RED 后 GREEN。
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`
+- `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`
+- `node` 配置检查，断言 identifier、版本、窗口标题、窗口尺寸和图标资源映射。
+- `bash -n scripts/install-local-macos.sh`
+- apps/desktop 前端测试、workspace 包测试、TypeScript `--noEmit`、Vite build。
+- Tauri release build。
+
+本地安装后必须验证：
+
+- `/Applications/花生桌面.app/Contents/Info.plist` 中 `CFBundleIdentifier=com.peanutdesktop.desktop`。
+- `/Applications/花生桌面.app/Contents/Resources/peanut-desktop-v2.icns` 存在，且哈希与源码 `apps/desktop/src-tauri/icons/icon.icns` 一致。
+- `~/Library/Application Support/com.peanutdesktop.desktop/app-state.json` 在旧数据存在且新数据原本不存在时被创建。
+- `mdfind "kMDItemCFBundleIdentifier == 'com.peanutdesktop.desktop'"` 至少返回 `/Applications/花生桌面.app`。
+
+最终 macOS 通知图标仍需要用户在重新授权通知后目视确认；如果系统未授权新 identifier，按现有权限提示流程处理，不额外新增解释弹窗。
+
+### 21.7 自审结论
+
+- 本节修正了前三轮对“保留 identifier 即可保护体验”的错误前提；现在通过数据迁移保护用户状态，通过新 identifier 解决通知身份缓存。
+- 改动不扩展插件功能，不引入新依赖，不清空系统权限或用户数据。
+- 迁移逻辑集中在 Rust 状态读取入口，避免 React、插件和安装脚本各自实现状态迁移。

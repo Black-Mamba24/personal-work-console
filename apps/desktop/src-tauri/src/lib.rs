@@ -5,9 +5,12 @@ use tauri::{AppHandle, Manager};
 
 mod health_scheduler;
 
+const LEGACY_BUNDLE_IDENTIFIER: &str = "com.personalworkconsole.desktop";
+const STATE_FILE_NAME: &str = "app-state.json";
+
 fn data_file_path_from_dir(dir: PathBuf) -> Result<PathBuf, String> {
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    Ok(dir.join("app-state.json"))
+    Ok(dir.join(STATE_FILE_NAME))
 }
 
 fn data_file_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -24,6 +27,32 @@ fn load_app_state_from_path(path: &Path) -> Result<Option<String>, String> {
     }
     fs::read_to_string(path)
         .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+fn legacy_data_file_path(current_path: &Path) -> Option<PathBuf> {
+    let app_data_root = current_path.parent()?.parent()?;
+    Some(
+        app_data_root
+            .join(LEGACY_BUNDLE_IDENTIFIER)
+            .join(STATE_FILE_NAME),
+    )
+}
+
+fn migrate_legacy_app_state_if_needed(
+    current_path: &Path,
+    legacy_path: &Path,
+) -> Result<(), String> {
+    if current_path.exists() || !legacy_path.exists() {
+        return Ok(());
+    }
+
+    if let Some(parent) = current_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+
+    fs::copy(legacy_path, current_path)
+        .map(|_| ())
         .map_err(|error| error.to_string())
 }
 
@@ -53,6 +82,9 @@ fn get_data_file_path(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn load_app_state(app: AppHandle) -> Result<Option<String>, String> {
     let path = data_file_path(&app)?;
+    if let Some(legacy_path) = legacy_data_file_path(&path) {
+        migrate_legacy_app_state_if_needed(&path, &legacy_path)?;
+    }
     load_app_state_from_path(&path)
 }
 
@@ -119,8 +151,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        data_file_path_from_dir, load_app_state_from_path, save_app_state_to_path,
-        temporary_data_file_path,
+        data_file_path_from_dir, legacy_data_file_path, load_app_state_from_path,
+        migrate_legacy_app_state_if_needed, save_app_state_to_path, temporary_data_file_path,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -199,6 +231,77 @@ mod tests {
             path.file_name().and_then(|name| name.to_str()),
             Some("app-state.json")
         );
+
+        if dir.exists() {
+            fs::remove_dir_all(dir).expect("应清理测试目录");
+        }
+    }
+
+    #[test]
+    fn legacy_state_path_uses_old_identifier_next_to_current_identifier() {
+        let current = PathBuf::from("/tmp/app-data/com.peanutdesktop.desktop/app-state.json");
+
+        let legacy = legacy_data_file_path(&current).expect("应推导旧状态路径");
+
+        assert_eq!(
+            legacy,
+            PathBuf::from("/tmp/app-data/com.personalworkconsole.desktop/app-state.json")
+        );
+    }
+
+    #[test]
+    fn migrate_legacy_state_copies_old_state_when_current_missing() {
+        let dir = unique_test_dir();
+        let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+        let legacy = dir
+            .join("com.personalworkconsole.desktop")
+            .join("app-state.json");
+        fs::create_dir_all(legacy.parent().expect("旧目录应存在")).expect("应创建旧目录");
+        fs::write(&legacy, r#"{"workspace":{"id":"main"}}"#).expect("应写入旧状态");
+
+        migrate_legacy_app_state_if_needed(&current, &legacy).expect("应迁移旧状态");
+
+        assert_eq!(
+            fs::read_to_string(&current).expect("应读取新状态"),
+            r#"{"workspace":{"id":"main"}}"#
+        );
+
+        fs::remove_dir_all(dir).expect("应清理测试目录");
+    }
+
+    #[test]
+    fn migrate_legacy_state_does_not_overwrite_existing_current_state() {
+        let dir = unique_test_dir();
+        let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+        let legacy = dir
+            .join("com.personalworkconsole.desktop")
+            .join("app-state.json");
+        fs::create_dir_all(current.parent().expect("新目录应存在")).expect("应创建新目录");
+        fs::create_dir_all(legacy.parent().expect("旧目录应存在")).expect("应创建旧目录");
+        fs::write(&current, r#"{"workspace":{"id":"new"}}"#).expect("应写入新状态");
+        fs::write(&legacy, r#"{"workspace":{"id":"old"}}"#).expect("应写入旧状态");
+
+        migrate_legacy_app_state_if_needed(&current, &legacy).expect("迁移应跳过已有新状态");
+
+        assert_eq!(
+            fs::read_to_string(&current).expect("应读取新状态"),
+            r#"{"workspace":{"id":"new"}}"#
+        );
+
+        fs::remove_dir_all(dir).expect("应清理测试目录");
+    }
+
+    #[test]
+    fn migrate_legacy_state_is_noop_when_legacy_missing() {
+        let dir = unique_test_dir();
+        let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+        let legacy = dir
+            .join("com.personalworkconsole.desktop")
+            .join("app-state.json");
+
+        migrate_legacy_app_state_if_needed(&current, &legacy).expect("旧状态缺失时应静默跳过");
+
+        assert!(!current.exists(), "旧状态缺失时不应创建新状态");
 
         if dir.exists() {
             fs::remove_dir_all(dir).expect("应清理测试目录");

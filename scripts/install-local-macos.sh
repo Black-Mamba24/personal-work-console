@@ -21,6 +21,7 @@ if [[ ! -d "$BUILT_APP" ]]; then
   exit 1
 fi
 
+osascript -e 'tell application id "com.peanutdesktop.desktop" to quit' >/dev/null 2>&1 || true
 osascript -e 'tell application id "com.personalworkconsole.desktop" to quit' >/dev/null 2>&1 || true
 
 if [[ -d "$LEGACY_APP" ]]; then
