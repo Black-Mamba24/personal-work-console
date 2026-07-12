@@ -2,7 +2,7 @@
 
 - Change ID：`0005-ai-news-plugin-and-readme-refresh`
 - 父迭代：[Change 0004：工作台体验与品牌更新](../0004-workbench-experience-and-brand-refresh/README.md)
-- 状态：PRD 与 spec 草案已形成，待用户审阅确认后进入实施计划
+- 状态：已实现；最终审查修复与本地验证已完成，待最终合入
 - 类型：产品文档、内置插件、远程公开资讯读取
 
 ## 目标
@@ -40,8 +40,10 @@
 
 - [Change 0005 增量产品需求](prd/iteration-prd.md)
 
-当前技术规格草案：
+当前 SDD 产物：
 
 - [AI资讯插件与 README 更新技术规格](superpowers/specs/ai-news-plugin-and-readme-refresh.md)
+- [AI资讯插件与 README 更新实施计划](superpowers/plans/ai-news-plugin-and-readme-refresh.md)
+- [AI资讯插件与 README 更新验收记录](superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md)
 
-spec 草案需要用户审阅确认后，才能进入 `superpowers/plans/` 编写实施计划并开始代码修改。
+技术规格已批准并完成实施；最终合入前以验收记录中的测试结果和剩余风险为准。

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchDailyNews,
   fetchHotTopics,
+  openAiHotUrl,
   tauriAiHotTransport,
   type AiHotTopic,
   type AiHotTransport,
@@ -23,6 +24,7 @@ type ActiveTab = "daily" | "hot";
 
 type AiNewsPluginProps = {
   now?: () => Date;
+  openLink?: (url: string) => Promise<void>;
   refreshIntervalMs?: number;
   transport?: AiHotTransport;
 };
@@ -81,6 +83,7 @@ function StateText<T>({ state }: { state: RemoteState<T> }) {
 
 export function AiNewsPlugin({
   now = getCurrentTime,
+  openLink = openAiHotUrl,
   refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_MS,
   transport = tauriAiHotTransport,
 }: AiNewsPluginProps) {
@@ -170,12 +173,13 @@ export function AiNewsPlugin({
       </div>
 
       {activeTab === "daily" ? (
-        <DailyNewsView state={dailyState} />
+        <DailyNewsView onOpenLink={openLink} state={dailyState} />
       ) : (
         <HotNewsView
           currentPage={hotPage}
           items={visibleHotItems}
           onNext={() => setHotPage((page) => Math.min(totalHotPages, page + 1))}
+          onOpenLink={openLink}
           onPrevious={() => setHotPage((page) => Math.max(1, page - 1))}
           state={hotState}
           totalPages={totalHotPages}
@@ -185,7 +189,37 @@ export function AiNewsPlugin({
   );
 }
 
-function DailyNewsView({ state }: { state: RemoteState<DailyNewsResult> }) {
+function LinkTitle({
+  children,
+  onOpenLink,
+  url,
+}: {
+  children: React.ReactNode;
+  onOpenLink: (url: string) => Promise<void>;
+  url: string;
+}) {
+  return (
+    <a
+      href={url}
+      onClick={(event) => {
+        event.preventDefault();
+        void onOpenLink(url);
+      }}
+      rel="noreferrer"
+      target="_blank"
+    >
+      {children}
+    </a>
+  );
+}
+
+function DailyNewsView({
+  onOpenLink,
+  state,
+}: {
+  onOpenLink: (url: string) => Promise<void>;
+  state: RemoteState<DailyNewsResult>;
+}) {
   return (
     <div className="ai-news__content">
       <StateText state={state} />
@@ -199,9 +233,9 @@ function DailyNewsView({ state }: { state: RemoteState<DailyNewsResult> }) {
               {group.items.map((item) => (
                 <li className="ai-news__item" key={item.id}>
                   <p className="ai-news__meta">{item.source} · {formatShanghaiTime(item.publishedAt)}</p>
-                  <a href={item.permalink} rel="noreferrer" target="_blank">
+                  <LinkTitle onOpenLink={onOpenLink} url={item.permalink}>
                     {state.data.topScoredIds.has(item.id) ? <strong>{item.title}</strong> : item.title}
-                  </a>
+                  </LinkTitle>
                   {item.summary ? <p className="ai-news__summary">{item.summary}</p> : null}
                 </li>
               ))}
@@ -217,6 +251,7 @@ function HotNewsView({
   currentPage,
   items,
   onNext,
+  onOpenLink,
   onPrevious,
   state,
   totalPages,
@@ -224,6 +259,7 @@ function HotNewsView({
   currentPage: number;
   items: AiHotTopic[];
   onNext: () => void;
+  onOpenLink: (url: string) => Promise<void>;
   onPrevious: () => void;
   state: RemoteState<AiHotTopic[]>;
   totalPages: number;
@@ -243,7 +279,7 @@ function HotNewsView({
                   {publishedAt ? ` · ${publishedAt}` : ""}
                   {` · ${item.sourceCount} 个来源`}
                 </p>
-                <a href={item.permalink} rel="noreferrer" target="_blank">{item.title}</a>
+                <LinkTitle onOpenLink={onOpenLink} url={item.permalink}>{item.title}</LinkTitle>
                 {item.summary ? <p className="ai-news__summary">{item.summary}</p> : null}
               </li>
             );

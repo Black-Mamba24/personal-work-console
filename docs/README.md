@@ -20,7 +20,7 @@ PRD 用于表达产品需求，不直接指导 Codex 编写代码。“增量”
    - 状态：已结束；当前全量需求基线仍为 Change 0003，0004 作为后续增量需求参考
 5. [Change 0005：AI资讯插件与 README 更新](changes/0005-ai-news-plugin-and-readme-refresh/README.md)
    - 父迭代：`0004-workbench-experience-and-brand-refresh`
-   - 状态：PRD 与 spec 草案已形成，待用户审阅确认后进入实施计划
+   - 状态：已实现；最终审查修复与本地验证已完成，待最终合入
 
 ## 当前产品需求参考
 
@@ -34,7 +34,7 @@ Change 0003 是最后一份全量产品需求基线：
 
 Change 0004 已结束，其[增量产品需求](changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md)与[实施 spec](changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md)作为 Change 0005 的父迭代参考。
 
-Change 0005 已形成相对父迭代的[增量产品需求](changes/0005-ai-news-plugin-and-readme-refresh/prd/iteration-prd.md)和[技术规格草案](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/specs/ai-news-plugin-and-readme-refresh.md)。spec 经用户书面确认前，不得开始代码实施。
+Change 0005 已形成相对父迭代的[增量产品需求](changes/0005-ai-news-plugin-and-readme-refresh/prd/iteration-prd.md)、[已批准技术规格](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/specs/ai-news-plugin-and-readme-refresh.md)、[实施计划](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/plans/ai-news-plugin-and-readme-refresh.md)与[验收记录](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md)。最终合入前以验收记录中的验证结果和剩余风险为准。
 
 根目录不保存第二份 PRD 或 spec 正文。理解产品背景时读取最近的全量基线及其后的增量 PRD；实施代码时只使用当前 change 已批准的 spec，不从 PRD 链自行推断实现。
 

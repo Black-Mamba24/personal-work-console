@@ -113,6 +113,27 @@ describe("AiNewsPlugin", () => {
     expect(screen.getByText("今日第三").closest("strong")).toBeNull();
   });
 
+  it("点击每日资讯标题时调用注入的 openLink 并阻止默认导航", async () => {
+    const mockedTransport = transport();
+    const openLink = vi.fn(async () => undefined);
+
+    render(
+      <AiNewsPlugin
+        now={() => new Date("2026-07-12T02:30:00.000Z")}
+        openLink={openLink}
+        transport={mockedTransport}
+      />,
+    );
+
+    const link = await screen.findByRole("link", { name: "今日高分" });
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(openLink).toHaveBeenCalledWith("https://aihot.virxact.com/items/today-a");
+  });
+
   it("每 5 分钟自动刷新每日资讯和热点资讯", async () => {
     vi.useFakeTimers();
     const mockedTransport = transport();
@@ -254,6 +275,29 @@ describe("AiNewsPlugin", () => {
     expect(screen.getByRole("link", { name: "热点 11" })).toBeInTheDocument();
     expect(within(pagination).getByRole("button", { name: "下一页" })).toBeDisabled();
     expect(within(pagination).getByRole("button", { name: "上一页" })).toBeEnabled();
+  });
+
+  it("点击热点资讯标题时调用注入的 openLink 并阻止默认导航", async () => {
+    const mockedTransport = transport();
+    const openLink = vi.fn(async () => undefined);
+
+    render(
+      <AiNewsPlugin
+        now={() => new Date("2026-07-12T02:30:00.000Z")}
+        openLink={openLink}
+        transport={mockedTransport}
+      />,
+    );
+
+    await screen.findByRole("link", { name: "今日高分" });
+    await userEvent.click(screen.getByRole("button", { name: "热点资讯" }));
+    const link = screen.getByRole("link", { name: "热点 1" });
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(openLink).toHaveBeenCalledWith("https://aihot.virxact.com/items/hot-1");
   });
 
   it("无缓存失败时显示加载失败", async () => {

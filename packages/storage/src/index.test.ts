@@ -117,6 +117,43 @@ describe("decodeAppState", () => {
     });
   });
 
+  it("读回 AI资讯 插件实例和布局", () => {
+    const state = createEmptyAppState("2026-07-12T00:00:00.000Z");
+    state.pluginInstances = [
+      {
+        instanceId: "ai-news-main",
+        pluginId: "ai-news",
+        title: "AI资讯",
+        enabled: true,
+        visibleOnWorkbench: true,
+        config: {},
+        lastLayout: {
+          instanceId: "ai-news-main",
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 5,
+          minW: 4,
+          minH: 4,
+          maxW: 8,
+          maxH: 8,
+        },
+        createdAt: "2026-07-12T00:00:00.000Z",
+        updatedAt: "2026-07-12T00:00:00.000Z",
+      },
+    ];
+    state.layout = [state.pluginInstances[0].lastLayout!];
+
+    const decoded = decodeAppState(JSON.stringify(state));
+
+    expect(decoded.pluginInstances[0]).toMatchObject({
+      instanceId: "ai-news-main",
+      pluginId: "ai-news",
+      title: "AI资讯",
+    });
+    expect(decoded.layout).toEqual(state.layout);
+  });
+
   it("将非法诊断计数回退为零", () => {
     const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
     const raw = JSON.stringify({

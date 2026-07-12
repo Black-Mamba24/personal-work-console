@@ -4,6 +4,7 @@ import {
   fetchHotTopics,
   getShanghaiDateKey,
   getTopScoredIds,
+  openAiHotUrl,
   tauriAiHotTransport,
   type AiHotTransport,
 } from "./aiHotClient";
@@ -38,6 +39,16 @@ describe("aiHotClient", () => {
       take: 100,
     });
     expect(invokeMock).toHaveBeenNthCalledWith(2, "fetch_aihot_hot_topics");
+  });
+
+  it("通过 Tauri 固定命令打开 AIHot 链接", async () => {
+    invokeMock.mockResolvedValueOnce(undefined);
+
+    await openAiHotUrl("https://aihot.virxact.com/items/hot-1");
+
+    expect(invokeMock).toHaveBeenCalledWith("open_aihot_url", {
+      url: "https://aihot.virxact.com/items/hot-1",
+    });
   });
 
   it("按北京时间计算今天、昨天和 since", async () => {
@@ -150,6 +161,38 @@ describe("aiHotClient", () => {
     ]);
   });
 
+  it("跳过非 AIHot permalink 的每日资讯", async () => {
+    const result = await fetchDailyNews({
+      now: new Date("2026-07-12T02:30:00.000Z"),
+      transport: transport({
+        items: [
+          {
+            id: "valid-1",
+            source: "量子位",
+            title: "合法资讯",
+            summary: "合法摘要",
+            permalink: "https://aihot.virxact.com/items/valid-1",
+            publishedAt: "2026-07-12T01:00:00.000Z",
+            score: 99,
+          },
+          {
+            id: "external-1",
+            source: "外部来源",
+            title: "外部链接",
+            summary: "外部摘要",
+            permalink: "https://example.com/items/external-1",
+            publishedAt: "2026-07-12T01:00:00.000Z",
+            score: 88,
+          },
+        ],
+      }),
+    });
+
+    expect(result.groups[0].items).toEqual([
+      expect.objectContaining({ id: "valid-1", title: "合法资讯" }),
+    ]);
+  });
+
   it("跳过日历日期无效的每日资讯", async () => {
     const result = await fetchDailyNews({
       now: new Date("2026-03-02T02:30:00.000Z"),
@@ -218,6 +261,33 @@ describe("aiHotClient", () => {
     expect(topics).toEqual([
       expect.objectContaining({ id: "hot-1", title: "热点一", sourceCount: 12 }),
       expect.objectContaining({ id: "hot-2", title: "热点二", summary: null, publishedAt: null }),
+    ]);
+  });
+
+  it("跳过非 AIHot permalink 的热点资讯", async () => {
+    const topics = await fetchHotTopics({
+      transport: transport({
+        items: [
+          {
+            id: "hot-1",
+            source: "AIHot",
+            title: "热点一",
+            permalink: "https://aihot.virxact.com/items/hot-1",
+            sourceCount: 12,
+          },
+          {
+            id: "external-hot",
+            source: "AIHot",
+            title: "外部热点",
+            permalink: "https://example.com/items/external-hot",
+            sourceCount: 8,
+          },
+        ],
+      }),
+    });
+
+    expect(topics).toEqual([
+      expect.objectContaining({ id: "hot-1", title: "热点一" }),
     ]);
   });
 

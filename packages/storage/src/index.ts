@@ -99,7 +99,8 @@ function isPluginInstance(value: unknown): value is PluginInstance {
     typeof value.instanceId === "string" &&
     (value.pluginId === "health-reminder" ||
       value.pluginId === "json-tools" ||
-      value.pluginId === "qr-code-generator") &&
+      value.pluginId === "qr-code-generator" ||
+      value.pluginId === "ai-news") &&
     typeof value.title === "string" &&
     typeof value.enabled === "boolean" &&
     typeof value.visibleOnWorkbench === "boolean" &&

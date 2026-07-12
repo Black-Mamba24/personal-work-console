@@ -53,6 +53,10 @@ export const tauriAiHotTransport: AiHotTransport = {
   },
 };
 
+export async function openAiHotUrl(url: string): Promise<void> {
+  await invoke("open_aihot_url", { url });
+}
+
 export type FetchDailyNewsOptions = {
   now?: Date;
   transport?: AiHotTransport;
@@ -132,6 +136,15 @@ function isValidAiHotTimestamp(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString() === value;
 }
 
+function isAiHotPermalink(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "aihot.virxact.com";
+  } catch {
+    return false;
+  }
+}
+
 function decodeNewsItems(payload: unknown): AiNewsItem[] {
   return readItems(payload).flatMap((entry) => {
     const record = asRecord(entry);
@@ -140,7 +153,7 @@ function decodeNewsItems(payload: unknown): AiNewsItem[] {
     const permalink = readString(record, "permalink");
     const publishedAt = readString(record, "publishedAt");
 
-    if (!title || !source || !permalink || !publishedAt) {
+    if (!title || !source || !permalink || !publishedAt || !isAiHotPermalink(permalink)) {
       return [];
     }
 
@@ -167,7 +180,7 @@ function decodeHotTopics(payload: unknown): AiHotTopic[] {
     const source = readString(record, "source");
     const permalink = readString(record, "permalink");
 
-    if (!title || !source || !permalink) {
+    if (!title || !source || !permalink || !isAiHotPermalink(permalink)) {
       return [];
     }
 
