@@ -20,6 +20,23 @@ const resizeObserverState = vi.hoisted(() => ({
   observe: vi.fn(),
 }));
 
+const aiNewsRenderMock = vi.hoisted(() => vi.fn());
+const aiNewsUnmountMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../plugins/ai-news/AiNewsPlugin", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
+
+  return {
+    AiNewsPlugin: () => {
+      React.useEffect(() => () => {
+        aiNewsUnmountMock();
+      }, []);
+      aiNewsRenderMock();
+      return <div>AI资讯测试组件</div>;
+    },
+  };
+});
+
 vi.mock("../plugins/qr/qrTools", async () => {
   const actual = await vi.importActual<typeof import("../plugins/qr/qrTools")>("../plugins/qr/qrTools");
 
@@ -609,6 +626,64 @@ describe("WorkbenchPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
 
     expect(screen.getByLabelText("工作台")).toHaveTextContent("JSON 工具");
+  });
+
+  it("空工作台引导文案包含 AI资讯", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+
+    expect(await screen.findByText("从插件库添加健康提醒、JSON 工具、二维码生成器或 AI资讯。"))
+      .toBeInTheDocument();
+  });
+
+  it("插件库展示 AI资讯，未添加前不会挂载 AI资讯组件", async () => {
+    aiNewsRenderMock.mockClear();
+
+    render(<WorkbenchPage platform={bridge()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+
+    expect(screen.getByRole("button", { name: "添加 AI资讯" })).toBeInTheDocument();
+    expect(aiNewsRenderMock).not.toHaveBeenCalled();
+  });
+
+  it("添加 AI资讯 后工作台渲染插件组件", async () => {
+    aiNewsRenderMock.mockClear();
+
+    render(<WorkbenchPage platform={bridge()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 AI资讯" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    expect(screen.getByLabelText("工作台")).toHaveTextContent("AI资讯");
+    expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
+    expect(aiNewsRenderMock).toHaveBeenCalled();
+  });
+
+  it("移除 AI资讯 后卸载插件组件并回到可恢复状态", async () => {
+    aiNewsRenderMock.mockClear();
+    aiNewsUnmountMock.mockClear();
+
+    render(<WorkbenchPage platform={bridge()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 AI资讯" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
+    const renderCountAfterAdd = aiNewsRenderMock.mock.calls.length;
+
+    await userEvent.click(screen.getByRole("button", { name: "从工作台移除 AI资讯" }));
+
+    await waitFor(() => expect(aiNewsUnmountMock).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AI资讯测试组件")).not.toBeInTheDocument();
+
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "打开插件库" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "添加 AI资讯" }));
+
+    expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
+    expect(aiNewsRenderMock.mock.calls.length).toBeGreaterThan(renderCountAfterAdd);
   });
 
   it("已添加插件不会重复添加第二个实例", async () => {

@@ -19,6 +19,7 @@ describe("PluginDrawer", () => {
           "health-reminder": "hidden",
           "json-tools": "visible",
           "qr-code-generator": "not-added",
+          "ai-news": "not-added",
         }}
       />,
     );

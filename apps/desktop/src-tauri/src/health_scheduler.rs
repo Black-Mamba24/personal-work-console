@@ -290,7 +290,10 @@ fn send_notification(app: &AppHandle, rule: &HealthReminderRule) -> Result<(), S
         .message(&rule.message)
         .app_icon(&icon_path);
 
-    notification.send().map(|_| ()).map_err(|error| error.to_string())
+    notification
+        .send()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(not(target_os = "macos"))]

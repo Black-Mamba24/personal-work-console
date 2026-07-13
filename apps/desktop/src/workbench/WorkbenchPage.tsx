@@ -19,6 +19,7 @@ import {
   setPluginLayoutLocked,
   updateLayout,
 } from "@pwc/workbench-core";
+import { AiNewsPlugin } from "../plugins/ai-news/AiNewsPlugin";
 import type {
   HealthReminderForegroundAlert,
   HealthReminderRuntimeSnapshot,
@@ -105,6 +106,15 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function createPluginSummary(pluginId: PluginId) {
+  if (pluginId === "ai-news") {
+    return {
+      lines: ["每日精选与热点追踪", "AIHot 公开资讯"],
+      accent: "ai-news",
+      primary: "刷新",
+      rows: ["每日资讯", "热点资讯"],
+    };
+  }
+
   if (pluginId === "json-tools") {
     return {
       lines: ["格式化、压缩并自动复制", "输入区与输出区占位"],
@@ -425,6 +435,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         "health-reminder": "not-added",
         "json-tools": "not-added",
         "qr-code-generator": "not-added",
+        "ai-news": "not-added",
       } satisfies Record<PluginId, "not-added" | "visible" | "hidden">;
     }
 
@@ -432,6 +443,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       "health-reminder": getPluginDrawerStatus(appState, "health-reminder"),
       "json-tools": getPluginDrawerStatus(appState, "json-tools"),
       "qr-code-generator": getPluginDrawerStatus(appState, "qr-code-generator"),
+      "ai-news": getPluginDrawerStatus(appState, "ai-news"),
     } satisfies Record<PluginId, "not-added" | "visible" | "hidden">;
   }, [appState]);
 
@@ -841,7 +853,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
           ) : visiblePlugins.length === 0 ? (
             <div className="workbench-empty">
               <h2>还没有工具在工作台上</h2>
-              <p>从插件库添加健康提醒、JSON 工具或二维码生成器。</p>
+              <p>从插件库添加健康提醒、JSON 工具、二维码生成器或 AI资讯。</p>
               <button className="primary-button" onClick={(event) => openDrawer(event.currentTarget)} type="button">
                 打开插件库
               </button>
@@ -965,6 +977,10 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                         onGenerateSuccess={() => incrementDiagnosticCounter("qrGenerateOperations")}
                         platform={platform}
                       />
+                    </div>
+                  ) : instance.pluginId === "ai-news" ? (
+                    <div className="plugin-card__body plugin-card__body--ai-news">
+                      <AiNewsPlugin />
                     </div>
                   ) : (
                     <div className="plugin-card__body">

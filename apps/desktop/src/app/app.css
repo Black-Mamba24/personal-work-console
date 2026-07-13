@@ -1153,3 +1153,125 @@ code {
     color: #b97928;
   }
 }
+
+.plugin-card--ai-news {
+  border-color: rgba(20, 184, 166, 0.26);
+}
+
+.plugin-card__body--ai-news {
+  overflow: hidden;
+  padding: 0;
+}
+
+.ai-news {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+}
+
+.ai-news__toolbar {
+  align-items: center;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 12px 12px 10px;
+}
+
+.ai-news__segmented {
+  display: inline-flex;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #f6f7f4;
+}
+
+.ai-news__segment {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #69706b;
+  font: inherit;
+}
+
+.ai-news__segment--active {
+  background: #ffffff;
+  color: #232725;
+  box-shadow: 0 1px 2px rgba(35, 39, 37, 0.08);
+}
+
+.ai-news__refresh {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  color: #0f172a;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+}
+
+.ai-news__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+  padding: 0 12px 12px;
+}
+
+.ai-news__group h4 {
+  color: #334155;
+  font-size: 0.78rem;
+  margin: 0 0 8px;
+}
+
+.ai-news__list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ai-news__item {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.ai-news__item a {
+  color: #0f172a;
+  display: inline-block;
+  font-size: 0.92rem;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.ai-news__item a:hover {
+  text-decoration: underline;
+}
+
+.ai-news__meta,
+.ai-news__summary,
+.ai-news__state,
+.ai-news__empty {
+  color: #64748b;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.ai-news__summary {
+  margin-top: 6px;
+}
+
+.ai-news__state--error {
+  color: #b42318;
+}

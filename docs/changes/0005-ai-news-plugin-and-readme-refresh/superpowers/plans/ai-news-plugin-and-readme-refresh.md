@@ -2,11 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 在不改变既有三个插件行为的前提下，新增内置 `AI资讯` 插件，并把根 `README.md` 更新为当前桌面应用的本地启动与插件说明入口。
+**Goal:** 在不改变既有三个插件行为的前提下，新增内置 `AI资讯` 插件，把根 `README.md` 更新为当前桌面应用入口，并允许 AI资讯卡片缩小到 3 行、扩展到 12 列。
 
-**Architecture:** 插件注册只进入 `@pwc/plugin-contract`；AIHot 网络请求只通过 Tauri 侧两个固定命令完成，前端插件只负责调用传输层、解码、分组、分页和展示。AIHot 数据只保存在 `AiNewsPlugin` 组件运行期内存中，不写入 `AppState`。
+**Architecture:** 插件注册和最新布局边界进入 `@pwc/plugin-contract`；`@pwc/storage` 读取旧状态时只同步 AI资讯已有布局的 `minH/maxW`。AIHot 网络请求只通过 Tauri 侧 selected items 固定命令完成，前端插件负责调用传输层、解码、游标读取、分组、排序和展示；AIHot 数据只保存在组件运行期内存中，不写入 `AppState`。
 
 **Tech Stack:** TypeScript、React 19、Vitest、Testing Library、Tauri 2、Rust、reqwest、原生 `Intl.DateTimeFormat`。
+
+**完成状态：** 2026-07-14 用户确认 Change 0005 全部验收通过，并批准提交、合入 `main` 和推送。以下任务保留为实施记录，不得重做。
 
 ## Global Constraints
 
@@ -20,25 +22,36 @@
 - 启动刷新、添加后刷新和 5 分钟自动刷新必须同时刷新每日资讯和热点资讯。
 - 手动刷新只刷新当前 Tab。
 - 每日资讯只使用 `/api/public/items?mode=selected&since=<since>&take=100`，不使用 `/daily`。
-- 热点资讯只使用 `/api/public/hot-topics`，不传 `take` 或 `cursor`。
+- 热点资讯使用 selected items 接口串行读取最近 7 个北京时间自然日的全部 cursor 页面，再按 `score` 倒序取前 10 条。
+- 热点分页响应的 `hasNext` 必须存在且严格为布尔值；缺失或类型错误时返回失败。
 - AIHot 运行时请求必须由 Tauri 侧固定命令发起，并带 `pwc-ai-news/0.1 (+https://aihot.virxact.com/)`。
 - 前端不得用浏览器 `fetch` 直连 AIHot。
-- 热点资讯只做本地分页，每页 10 条。
+- 热点资讯固定最多 10 条，不显示分页。
+- `每日资讯` 与 `热点资讯` 使用和二维码插件“生成/解码”一致的一体式分段控件。
+- 手动刷新按钮只显示 lucide `RefreshCw`，并设置 `aria-label="刷新AI资讯"` 与同名 `title`。
+- AI资讯 manifest 固定为 `{ defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 }`。
+- 已有 AI资讯布局只同步 `minH=3`、`maxW=12`；保留 `w/h/x/y/locked/minW/maxH`，不修改其他插件布局。
 - 根 `README.md` 使用中文介绍花生桌面、本地启动、测试、构建、目录结构和四个内置插件。
 
 ---
+
+## 2026-07-13 验收修订
+
+Task 1 至 Task 6 记录首次实现路径。2026-07-13 实测 `/api/public/hot-topics` 返回空结果，且 selected items 首屏 `hasNext=true`；因此 Task 7 覆盖此前所有“hot topics 固定命令、热点 API 顺序、本地分页”步骤。Task 8 承接后续批准的 AI资讯卡片尺寸边界修订。Task 9 修复最终审查发现的 `hasNext` 异常值静默截断问题。执行和审查必须以 Global Constraints、当前 spec、Task 7、Task 8 和 Task 9 为准。
 
 ## File Structure
 
 - `packages/plugin-contract/src/index.ts`：增加 `PluginId` 的 `ai-news` 和 `builtInPluginManifests` manifest。
 - `packages/plugin-contract/src/index.test.ts`：更新内置插件注册测试，覆盖 `AI资讯` 名称、布局和空权限。
-- `apps/desktop/src-tauri/Cargo.toml`：把 `reqwest` 作为直接依赖，供两个固定 AIHot 命令使用。
+- `packages/storage/src/index.ts`：读取旧状态时只同步 AI资讯布局和 `lastLayout` 的 `minH/maxW`。
+- `packages/storage/src/index.test.ts`：覆盖旧 AI资讯约束兼容与其他插件布局隔离。
+- `apps/desktop/src-tauri/Cargo.toml`：把 `reqwest` 作为直接依赖，供 AIHot selected items 固定命令使用。
 - `apps/desktop/src-tauri/Cargo.lock`：由 `cargo test` 更新锁文件中的根包依赖关系。
-- `apps/desktop/src-tauri/src/lib.rs`：增加 AIHot URL 构造、`User-Agent` 请求构造、HTTP 状态映射和两个 Tauri 命令。
-- `apps/desktop/src/plugins/ai-news/aiHotClient.ts`：前端 AIHot 传输调用、JSON 解码、北京时间日期窗口、每日分组和 TOP2 高亮数据。
-- `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts`：覆盖 Tauri 命令调用、字段解码、日期窗口、跳过异常条目、缺少 `items` 失败和 TOP2 计算。
-- `apps/desktop/src/plugins/ai-news/AiNewsPlugin.tsx`：React 插件 UI、Tab、运行期状态、自动刷新、手动刷新、热点分页和 stale 状态。
-- `apps/desktop/src/plugins/ai-news/AiNewsPlugin.test.tsx`：覆盖首次刷新、5 分钟刷新、手动刷新当前 Tab、stale 状态、标题加粗和热点分页。
+- `apps/desktop/src-tauri/src/lib.rs`：AIHot URL 构造、可选 cursor、`User-Agent` 请求构造、HTTP 状态映射和 selected items 固定命令。
+- `apps/desktop/src/plugins/ai-news/aiHotClient.ts`：前端 AIHot 传输调用、JSON 解码、北京时间日期窗口、每日分组、TOP2 高亮和热点 TOP10。
+- `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts`：覆盖 Tauri 命令调用、cursor 翻页、字段解码、日期窗口、异常条目和分数排序。
+- `apps/desktop/src/plugins/ai-news/AiNewsPlugin.tsx`：React 插件 UI、分段控件、运行期状态、自动刷新、图标手动刷新和 stale 状态。
+- `apps/desktop/src/plugins/ai-news/AiNewsPlugin.test.tsx`：覆盖首次刷新、5 分钟刷新、手动刷新当前 Tab、stale 状态、标题加粗、分段控件和刷新图标。
 - `apps/desktop/src/workbench/WorkbenchPage.tsx`：仅增加 `ai-news` 的 summary、状态和渲染分支。
 - `apps/desktop/src/workbench/WorkbenchPage.test.tsx`：mock `AiNewsPlugin`，验证插件库出现 `AI资讯`、未添加不挂载、添加后挂载。
 - `apps/desktop/src/app/app.css`：只追加 `AI资讯` 相关样式类。
@@ -1693,10 +1706,607 @@ git commit -m "fix: complete ai news verification fixes"
 
 If no bug fix was needed, do not create an empty commit.
 
+## Task 7: 修正热点数据源与顶部控件
+
+**Files:**
+- Modify: `apps/desktop/src-tauri/src/lib.rs`
+- Modify: `apps/desktop/src/plugins/ai-news/aiHotClient.ts`
+- Modify: `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts`
+- Modify: `apps/desktop/src/plugins/ai-news/AiNewsPlugin.tsx`
+- Modify: `apps/desktop/src/plugins/ai-news/AiNewsPlugin.test.tsx`
+- Modify: `apps/desktop/src/app/app.css`
+
+**Interfaces:**
+- Consumes: `fetch_aihot_selected_items`、`AiNewsItem`、现有 `RemoteState`、二维码插件分段控件的视觉规则。
+- Produces:
+  - `fetch_aihot_selected_items(since: String, take: u16, cursor: Option<String>) -> Result<String, String>`。
+  - `fetchHotNews(options?: { now?: Date; transport?: AiHotTransport }): Promise<AiNewsItem[]>`。
+  - 热点固定返回最近 7 个北京时间自然日中有限 `score` 倒序的前 10 条。
+  - `AI资讯` 顶部一体式分段控件与只显示 `RefreshCw` 的刷新按钮。
+
+- [ ] **Step 1: Write failing Rust cursor tests**
+
+Update the selected-items URL test in `apps/desktop/src-tauri/src/lib.rs` to call the new signature without a cursor, and add this cursor assertion:
+
+```rust
+#[test]
+fn selected_items_url_appends_opaque_cursor() {
+    let url = selected_items_url(
+        "2026-07-06T16:00:00.000Z",
+        100,
+        Some("opaque+/="),
+    )
+    .expect("应构造带 cursor 的 selected items URL");
+
+    assert_eq!(
+        url.as_str(),
+        "https://aihot.virxact.com/api/public/items?mode=selected&since=2026-07-06T16%3A00%3A00.000Z&take=100&cursor=opaque%2B%2F%3D",
+    );
+}
+```
+
+- [ ] **Step 2: Write failing AIHot client tests**
+
+Replace the old hot-topics tests in `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts` with tests that exercise the desired API directly:
+
+```ts
+it("读取最近 7 个北京时间自然日全部分页并按 score 倒序取前 10 条", async () => {
+  const firstPage = Array.from({ length: 10 }, (_, index) => ({
+    id: `first-${index}`,
+    source: "AIHot",
+    title: `首屏 ${index}`,
+    summary: "摘要",
+    permalink: `https://aihot.virxact.com/items/first-${index}`,
+    publishedAt: "2026-07-12T01:00:00.000Z",
+    score: 70 - index,
+  }));
+  const fetchSelectedItems = vi.fn(async ({ cursor }: { cursor?: string }) =>
+    cursor
+      ? {
+          items: [{
+            id: "second-high",
+            source: "AIHot",
+            title: "第二页最高分",
+            summary: "摘要",
+            permalink: "https://aihot.virxact.com/items/second-high",
+            publishedAt: "2026-07-07T01:00:00.000Z",
+            score: 99,
+          }],
+          hasNext: false,
+          nextCursor: null,
+        }
+      : { items: firstPage, hasNext: true, nextCursor: "next-page" },
+  );
+
+  const result = await fetchHotNews({
+    now: new Date("2026-07-12T02:30:00.000Z"),
+    transport: { fetchSelectedItems },
+  });
+
+  expect(fetchSelectedItems).toHaveBeenNthCalledWith(1, {
+    since: "2026-07-05T16:00:00.000Z",
+    take: 100,
+  });
+  expect(fetchSelectedItems).toHaveBeenNthCalledWith(2, {
+    since: "2026-07-05T16:00:00.000Z",
+    take: 100,
+    cursor: "next-page",
+  });
+  expect(result).toHaveLength(10);
+  expect(result[0]).toMatchObject({ id: "second-high", score: 99 });
+  expect(result.map((item) => item.score)).toEqual([99, 70, 69, 68, 67, 66, 65, 64, 63, 62]);
+});
+
+it("hasNext 为 true 但缺少 nextCursor 时拒绝不完整热点排名", async () => {
+  await expect(fetchHotNews({
+    now: new Date("2026-07-12T02:30:00.000Z"),
+    transport: {
+      fetchSelectedItems: vi.fn(async () => ({ items: [], hasNext: true })),
+    },
+  })).rejects.toThrow("AIHot 响应缺少 nextCursor");
+});
+
+it("重复 nextCursor 时停止翻页", async () => {
+  const fetchSelectedItems = vi.fn()
+    .mockResolvedValueOnce({ items: [], hasNext: true, nextCursor: "same" })
+    .mockResolvedValueOnce({ items: [], hasNext: true, nextCursor: "same" })
+    .mockResolvedValueOnce({ items: [], hasNext: false });
+
+  await expect(fetchHotNews({
+    now: new Date("2026-07-12T02:30:00.000Z"),
+    transport: { fetchSelectedItems },
+  })).rejects.toThrow("AIHot 响应包含重复 nextCursor");
+  expect(fetchSelectedItems).toHaveBeenCalledTimes(2);
+});
+```
+
+- [ ] **Step 3: Run data tests to verify RED**
+
+Run:
+
+```bash
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib selected_items_url
+cd apps/desktop && ../../node_modules/.bin/vitest --run src/plugins/ai-news/aiHotClient.test.ts
+```
+
+Expected: Rust fails because `selected_items_url` has no cursor parameter; TypeScript fails because `fetchHotNews` does not exist and the transport still requires `fetchHotTopics`.
+
+- [ ] **Step 4: Implement cursor transport and hotspot ranking**
+
+In `apps/desktop/src-tauri/src/lib.rs`:
+
+```rust
+fn selected_items_url(since: &str, take: u16, cursor: Option<&str>) -> Result<Url, String> {
+    if take == 0 || take > 100 {
+        return Err("AIHot take 必须在 1 到 100 之间".to_string());
+    }
+
+    let mut url = Url::parse(&format!("{AIHOT_BASE_URL}/api/public/items"))
+        .map_err(|error| error.to_string())?;
+    let mut query = url.query_pairs_mut();
+    query
+        .append_pair("mode", "selected")
+        .append_pair("since", since)
+        .append_pair("take", &take.to_string());
+    if let Some(cursor) = cursor.filter(|value| !value.is_empty()) {
+        query.append_pair("cursor", cursor);
+    }
+    drop(query);
+    Ok(url)
+}
+
+#[tauri::command]
+async fn fetch_aihot_selected_items(
+    since: String,
+    take: u16,
+    cursor: Option<String>,
+) -> Result<String, String> {
+    fetch_aihot_url(selected_items_url(&since, take, cursor.as_deref())?).await
+}
+```
+
+Delete `hot_topics_url`, `fetch_aihot_hot_topics`, and its `invoke_handler` entry.
+
+In `apps/desktop/src/plugins/ai-news/aiHotClient.ts`, make cursor optional on the existing transport and implement the hot reader without introducing a new shared abstraction:
+
+```ts
+export type AiHotTransport = {
+  fetchSelectedItems(input: { since: string; take: number; cursor?: string }): Promise<unknown>;
+};
+
+export async function fetchHotNews(options: FetchHotNewsOptions = {}): Promise<AiNewsItem[]> {
+  const transport = options.transport ?? tauriAiHotTransport;
+  const todayStartUtcMs = shanghaiDateKeyToUtcMs(getShanghaiDateKey(options.now ?? new Date()));
+  const since = new Date(todayStartUtcMs - 6 * DAY_MS).toISOString();
+  const items: AiNewsItem[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+
+  do {
+    const payload = await transport.fetchSelectedItems({
+      since,
+      take: DAILY_TAKE,
+      ...(cursor ? { cursor } : {}),
+    });
+    items.push(...decodeNewsItems(payload));
+    const record = asRecord(payload);
+    if (record.hasNext !== true) {
+      cursor = undefined;
+    } else {
+      cursor = readString(record, "nextCursor") ?? undefined;
+      if (!cursor) {
+        throw new Error("AIHot 响应缺少 nextCursor");
+      }
+      if (seenCursors.has(cursor)) {
+        throw new Error("AIHot 响应包含重复 nextCursor");
+      }
+      seenCursors.add(cursor);
+    }
+  } while (cursor);
+
+  return items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.score !== null)
+    .sort((left, right) => (right.item.score ?? 0) - (left.item.score ?? 0) || left.index - right.index)
+    .slice(0, 10)
+    .map(({ item }) => item);
+}
+```
+
+Delete `AiHotTopic`, `decodeHotTopics`, `fetchHotTopics`, and the unused hot transport method.
+
+- [ ] **Step 5: Run data tests to verify GREEN**
+
+Run the Step 3 commands again.
+
+Expected: both targeted suites PASS.
+
+- [ ] **Step 6: Write failing component tests**
+
+Update `apps/desktop/src/plugins/ai-news/AiNewsPlugin.test.tsx` so the injected transport only exposes `fetchSelectedItems`, then add:
+
+```ts
+it("每日资讯和热点资讯使用同一个分段控件", async () => {
+  render(<AiNewsPlugin now={() => new Date("2026-07-12T02:30:00.000Z")} transport={transport()} />);
+  await screen.findByRole("link", { name: "今日高分" });
+
+  const segmented = screen.getByRole("group", { name: "AI资讯分类" });
+  expect(segmented).toHaveClass("ai-news__segmented");
+  expect(within(segmented).getByRole("button", { name: "每日资讯" })).toHaveClass("ai-news__segment--active");
+});
+
+it("刷新操作只显示图标并保留可访问名称", async () => {
+  render(<AiNewsPlugin now={() => new Date("2026-07-12T02:30:00.000Z")} transport={transport()} />);
+  await screen.findByRole("link", { name: "今日高分" });
+
+  const button = screen.getByRole("button", { name: "刷新AI资讯" });
+  expect(button).toHaveAttribute("title", "刷新AI资讯");
+  expect(button).toHaveTextContent("");
+  expect(button.querySelector("svg")).not.toBeNull();
+});
+
+it("热点资讯最多展示 10 条且不显示分页", async () => {
+  render(<AiNewsPlugin now={() => new Date("2026-07-12T02:30:00.000Z")} transport={transport()} />);
+  await screen.findByRole("link", { name: "今日高分" });
+  await userEvent.click(screen.getByRole("button", { name: "热点资讯" }));
+
+  expect(screen.getAllByRole("listitem")).toHaveLength(10);
+  expect(screen.queryByRole("navigation", { name: "热点资讯分页" })).not.toBeInTheDocument();
+});
+```
+
+- [ ] **Step 7: Run component tests to verify RED**
+
+Run:
+
+```bash
+cd apps/desktop && ../../node_modules/.bin/vitest --run src/plugins/ai-news/AiNewsPlugin.test.tsx
+```
+
+Expected: FAIL because the current UI uses separate tab buttons, visible refresh text and local pagination.
+
+- [ ] **Step 8: Implement the segmented control and refresh icon**
+
+In `AiNewsPlugin.tsx`:
+
+- import `RefreshCw` from `lucide-react` and `AiNewsItem`/`fetchHotNews` from `aiHotClient`;
+- remove `HOT_PAGE_SIZE`, `hotPage`, slicing and pagination props;
+- pass `now()` to `fetchHotNews`;
+- render the selector with `ai-news__segmented`, `ai-news__segment` and `ai-news__segment--active`;
+- render the refresh action exactly as:
+
+```tsx
+<button
+  aria-label="刷新AI资讯"
+  className="ai-news__refresh"
+  onClick={handleManualRefresh}
+  title="刷新AI资讯"
+  type="button"
+>
+  <RefreshCw aria-hidden="true" size={16} />
+</button>
+```
+
+In `app.css`, replace the old AI news tab rules with AI-specific segmented rules matching the existing QR values; do not edit QR selectors. Set the refresh button to a stable `32px` square with centered icon and zero padding. Remove AI news pagination rules.
+
+- [ ] **Step 9: Run component tests to verify GREEN**
+
+Run the Step 7 command again.
+
+Expected: PASS for `AiNewsPlugin.test.tsx`.
+
+- [ ] **Step 10: Run integrated verification**
+
+Run:
+
+```bash
+cd apps/desktop && ../../node_modules/.bin/tsc --noEmit && ../../node_modules/.bin/vitest --run
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+```
+
+Expected: desktop typecheck and all desktop tests PASS; all Rust library tests PASS.
+
+- [ ] **Step 11: Build and update the local app for acceptance**
+
+Run the existing Tauri build path and then:
+
+```bash
+./scripts/install-local-macos.sh
+open -a /Applications/花生桌面.app
+```
+
+Expected: the built app is installed at `/Applications/花生桌面.app` and launches from the current 0005 worktree build. Leave changes uncommitted until user acceptance.
+
+## Task 8: 放开 AI资讯卡片最小高度与最大宽度
+
+**Files:**
+- Modify: `packages/plugin-contract/src/index.ts`
+- Modify: `packages/plugin-contract/src/index.test.ts`
+- Modify: `packages/storage/src/index.ts`
+- Modify: `packages/storage/src/index.test.ts`
+- Modify: `docs/changes/0005-ai-news-plugin-and-readme-refresh/superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md`
+
+**Interfaces:**
+- Consumes: `getBuiltInPluginManifest("ai-news")`、`decodeAppState(raw: string): AppState`、持久化的顶层 `layout` 与实例 `lastLayout`。
+- Produces:
+  - AI资讯 manifest 布局 `{ defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 }`。
+  - `decodeAppState` 对旧 AI资讯布局只同步 `minH=3` 和 `maxW=12`，其余布局字段保持不变。
+
+- [ ] **Step 1: Write the failing manifest test**
+
+In `packages/plugin-contract/src/index.test.ts`, change the AI资讯 layout expectation to:
+
+```ts
+layout: { defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 },
+```
+
+- [ ] **Step 2: Run the manifest test to verify RED**
+
+Run:
+
+```bash
+npm run test --workspace @pwc/plugin-contract
+```
+
+Expected: FAIL because the current manifest still returns `minH: 4` and `maxW: 8`.
+
+- [ ] **Step 3: Update the manifest bounds**
+
+In `packages/plugin-contract/src/index.ts`, change only the AI资讯 layout:
+
+```ts
+layout: { defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 },
+```
+
+- [ ] **Step 4: Run the manifest test to verify GREEN**
+
+Run the Step 2 command again.
+
+Expected: all `@pwc/plugin-contract` tests PASS.
+
+- [ ] **Step 5: Write the failing legacy-layout test**
+
+Replace the existing `读回 AI资讯 插件实例和布局` test in `packages/storage/src/index.test.ts` with a test that includes an AI资讯 item using old constraints and an unchanged JSON 工具 item:
+
+```ts
+it("读取旧状态时只同步 AI资讯布局边界", () => {
+  const state = createEmptyAppState("2026-07-13T00:00:00.000Z");
+  const aiLayout = {
+    instanceId: "ai-news-main",
+    locked: false,
+    x: 0,
+    y: 4,
+    w: 8,
+    h: 4,
+    minW: 4,
+    minH: 4,
+    maxW: 8,
+    maxH: 8,
+  };
+  const jsonLayout = {
+    instanceId: "json-tools-main",
+    locked: true,
+    x: 8,
+    y: 0,
+    w: 4,
+    h: 3,
+    minW: 3,
+    minH: 2,
+    maxW: 8,
+    maxH: 8,
+  };
+  state.pluginInstances = [
+    {
+      instanceId: "ai-news-main",
+      pluginId: "ai-news",
+      title: "AI资讯",
+      enabled: true,
+      visibleOnWorkbench: true,
+      config: {},
+      lastLayout: aiLayout,
+      createdAt: "2026-07-12T00:00:00.000Z",
+      updatedAt: "2026-07-12T00:00:00.000Z",
+    },
+    {
+      instanceId: "json-tools-main",
+      pluginId: "json-tools",
+      title: "JSON 工具",
+      enabled: true,
+      visibleOnWorkbench: true,
+      config: {},
+      lastLayout: jsonLayout,
+      createdAt: "2026-07-09T00:00:00.000Z",
+      updatedAt: "2026-07-09T00:00:00.000Z",
+    },
+  ];
+  state.layout = [aiLayout, jsonLayout];
+
+  const decoded = decodeAppState(JSON.stringify(state));
+  const expectedAiLayout = { ...aiLayout, minH: 3, maxW: 12 };
+
+  expect(decoded.layout).toEqual([expectedAiLayout, jsonLayout]);
+  expect(decoded.pluginInstances[0].lastLayout).toEqual(expectedAiLayout);
+  expect(decoded.pluginInstances[1].lastLayout).toEqual(jsonLayout);
+});
+```
+
+- [ ] **Step 6: Run the storage test to verify RED**
+
+Run:
+
+```bash
+npm run test --workspace @pwc/storage
+```
+
+Expected: FAIL because `decodeAppState` still returns the old AI资讯 `minH/maxW` values.
+
+- [ ] **Step 7: Implement the minimal state-read compatibility**
+
+In `packages/storage/src/index.ts`, import the manifest getter and add one focused normalizer:
+
+```ts
+import {
+  getBuiltInPluginManifest,
+  type LayoutItem,
+  type PluginInstance,
+} from "@pwc/plugin-contract";
+
+function normalizePluginLayoutItem(
+  value: StoredLayoutItem,
+  pluginId: PluginInstance["pluginId"] | undefined,
+): LayoutItem {
+  const layout = normalizeLayoutItem(value);
+  if (pluginId !== "ai-news") {
+    return layout;
+  }
+
+  const bounds = getBuiltInPluginManifest(pluginId).layout;
+  return { ...layout, minH: bounds.minH, maxW: bounds.maxW };
+}
+```
+
+After validating `value` in `decodeAppState`, create the instance lookup and use the focused normalizer for both stored locations:
+
+```ts
+const pluginIdByInstanceId = new Map(
+  value.pluginInstances.map((instance) => [instance.instanceId, instance.pluginId] as const),
+);
+
+return {
+  workspace: value.workspace,
+  pluginInstances: value.pluginInstances.map((instance) => ({
+    ...instance,
+    lastLayout:
+      instance.lastLayout === null
+        ? null
+        : normalizePluginLayoutItem(instance.lastLayout, instance.pluginId),
+  })),
+  layout: value.layout.map((item) =>
+    normalizePluginLayoutItem(item, pluginIdByInstanceId.get(item.instanceId)),
+  ),
+  healthReminderRules: value.healthReminderRules,
+  diagnostics: decodeDiagnostics(value.diagnostics),
+};
+```
+
+- [ ] **Step 8: Run targeted tests to verify GREEN**
+
+Run:
+
+```bash
+npm run test --workspace @pwc/plugin-contract
+npm run test --workspace @pwc/storage
+npm run test --workspace @pwc/workbench-core
+```
+
+Expected: plugin-contract, storage and workbench-core suites all PASS.
+
+- [ ] **Step 9: Run full regression and isolation checks**
+
+Run:
+
+```bash
+npm run test
+npm run build
+git diff --check
+git diff --name-only | rg '^apps/desktop/src/plugins/(health|json|qr)/'
+```
+
+Expected: all tests and the desktop build PASS; `git diff --check` exits 0; the plugin isolation command prints nothing and exits 1 because no existing plugin component file changed.
+
+- [ ] **Step 10: Build and update the local app for acceptance**
+
+Build the Tauri application from the current 0005 worktree, then run:
+
+```bash
+./scripts/install-local-macos.sh
+open -a /Applications/花生桌面.app
+```
+
+Expected: `/Applications/花生桌面.app` launches with the current card still at its saved `w=8/h=4`, while resize allows `h=3` and `w=12`. Update the Change 0005 acceptance review with test, build, install and plugin-isolation evidence. Leave all changes uncommitted until user acceptance.
+
+## Task 9: 严格校验热点分页 hasNext
+
+**Files:**
+- Modify: `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts`
+- Modify: `apps/desktop/src/plugins/ai-news/aiHotClient.ts`
+- Modify: `docs/changes/0005-ai-news-plugin-and-readme-refresh/superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md`
+
+**Interfaces:**
+- Consumes: `fetchHotNews(options?: FetchHotNewsOptions): Promise<AiNewsItem[]>` 与每页 selected items 响应。
+- Produces: 每页 `hasNext` 缺失或不是布尔值时抛出 `AIHot 响应 hasNext 必须是布尔值`，合法 `false` 正常结束，合法 `true` 继续校验 cursor。
+
+- [ ] **Step 1: Write the failing response-validation tests**
+
+Add this focused table test to `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts`:
+
+```ts
+it.each([
+  ["缺失", { items: [] }],
+  ["字符串", { items: [], hasNext: "false" }],
+])("hasNext %s时拒绝不完整热点排名", async (_label, payload) => {
+  await expect(fetchHotNews({
+    now: new Date("2026-07-12T02:30:00.000Z"),
+    transport: transport(payload),
+  })).rejects.toThrow("AIHot 响应 hasNext 必须是布尔值");
+});
+```
+
+- [ ] **Step 2: Run the client test to verify RED**
+
+Run:
+
+```bash
+cd apps/desktop
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH ../../node_modules/.bin/vitest --run src/plugins/ai-news/aiHotClient.test.ts
+```
+
+Expected: both new cases FAIL because `fetchHotNews` currently resolves instead of rejecting.
+
+- [ ] **Step 3: Implement strict boolean validation**
+
+In `fetchHotNews`, replace the current `record.hasNext !== true` branch with:
+
+```ts
+const hasNext = record.hasNext;
+if (typeof hasNext !== "boolean") {
+  throw new Error("AIHot 响应 hasNext 必须是布尔值");
+}
+if (!hasNext) {
+  cursor = undefined;
+} else {
+  cursor = readString(record, "nextCursor") ?? undefined;
+  if (!cursor) {
+    throw new Error("AIHot 响应缺少 nextCursor");
+  }
+  if (seenCursors.has(cursor)) {
+    throw new Error("AIHot 响应包含重复 nextCursor");
+  }
+  seenCursors.add(cursor);
+}
+```
+
+- [ ] **Step 4: Run targeted and desktop regression tests**
+
+Run:
+
+```bash
+cd apps/desktop
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH ../../node_modules/.bin/vitest --run src/plugins/ai-news/aiHotClient.test.ts
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH ../../node_modules/.bin/tsc --noEmit
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH ../../node_modules/.bin/vitest --run
+```
+
+Expected: targeted AIHot client tests, TypeScript and all desktop tests PASS.
+
+- [ ] **Step 5: Rebuild and reinstall for local acceptance**
+
+Run the current Tauri release build and `./scripts/install-local-macos.sh` again. Update the acceptance review with the RED/GREEN evidence, new binary hash and final review result. Leave all changes uncommitted until user acceptance.
+
 ## Self-Review
 
-**Spec coverage:** Tasks cover README rewrite, plugin registration, Tauri `User-Agent` request channel, daily selected items API, hot topics API, Beijing date grouping, TOP2 score highlighting, memory-only runtime state, mount/timer refresh behavior, manual current-tab refresh, local hot pagination, plugin drawer integration, failure states, and page/API sampling verification.
+**Spec coverage:** Tasks cover README rewrite, plugin registration, Tauri `User-Agent` request channel, daily selected items API, cursor-complete 7-day hotspot ranking, strict `hasNext` validation, Beijing date grouping, TOP2 and TOP10 score rules, memory-only runtime state, mount/timer refresh behavior, current-tab manual refresh, segmented control, refresh icon, plugin drawer integration, failure states, AI资讯 `minH=3/maxW=12`, old-layout constraint compatibility, plugin isolation, and page/API sampling verification.
 
 **Placeholder scan:** This plan does not contain `TBD`, `TODO`, `implement later`, or open-ended validation instructions. Each task has exact files, code snippets, commands and expected results.
 
-**Type consistency:** `PluginId` uses `"ai-news"` everywhere; the manifest name is `AI资讯`; Tauri commands are `fetch_aihot_selected_items` and `fetch_aihot_hot_topics`; frontend transport functions are `fetchSelectedItems` and `fetchHotTopics`; React component consumes the exported `AiHotTransport`, `DailyNewsResult` and `AiHotTopic` types from `aiHotClient.ts`.
+**Type consistency:** `PluginId` uses `"ai-news"` everywhere; the manifest name is `AI资讯`; the layout uses `minH=3/maxW=12`; storage resolves `PluginInstance["pluginId"]` by `instanceId`; Tauri only registers `fetch_aihot_selected_items` for network retrieval and accepts optional cursor; frontend transport only exposes `fetchSelectedItems`; React consumes `AiHotTransport`, `AiNewsItem` and `DailyNewsResult` from `aiHotClient.ts`.
