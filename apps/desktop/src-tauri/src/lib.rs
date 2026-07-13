@@ -6,13 +6,18 @@ use std::process::Command;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
+mod health_scheduler;
+
 const AIHOT_BASE_URL: &str = "https://aihot.virxact.com";
 const AIHOT_USER_AGENT: &str = "pwc-ai-news/0.1 (+https://aihot.virxact.com/)";
 const AIHOT_REQUEST_TIMEOUT_SECS: u64 = 10;
 
+const LEGACY_BUNDLE_IDENTIFIER: &str = "com.personalworkconsole.desktop";
+const STATE_FILE_NAME: &str = "app-state.json";
+
 fn data_file_path_from_dir(dir: PathBuf) -> Result<PathBuf, String> {
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    Ok(dir.join("app-state.json"))
+    Ok(dir.join(STATE_FILE_NAME))
 }
 
 fn data_file_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -29,6 +34,32 @@ fn load_app_state_from_path(path: &Path) -> Result<Option<String>, String> {
     }
     fs::read_to_string(path)
         .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+fn legacy_data_file_path(current_path: &Path) -> Option<PathBuf> {
+    let app_data_root = current_path.parent()?.parent()?;
+    Some(
+        app_data_root
+            .join(LEGACY_BUNDLE_IDENTIFIER)
+            .join(STATE_FILE_NAME),
+    )
+}
+
+fn migrate_legacy_app_state_if_needed(
+    current_path: &Path,
+    legacy_path: &Path,
+) -> Result<(), String> {
+    if current_path.exists() || !legacy_path.exists() {
+        return Ok(());
+    }
+
+    if let Some(parent) = current_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+
+    fs::copy(legacy_path, current_path)
+        .map(|_| ())
         .map_err(|error| error.to_string())
 }
 
@@ -138,6 +169,9 @@ fn get_data_file_path(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn load_app_state(app: AppHandle) -> Result<Option<String>, String> {
     let path = data_file_path(&app)?;
+    if let Some(legacy_path) = legacy_data_file_path(&path) {
+        migrate_legacy_app_state_if_needed(&path, &legacy_path)?;
+    }
     load_app_state_from_path(&path)
 }
 
@@ -166,18 +200,58 @@ fn open_aihot_url(url: String) -> Result<(), String> {
     open_url_with_system_command(&url)
 }
 
+#[tauri::command]
+fn sync_health_reminder_rules(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+    version: u64,
+    rules_json: String,
+) -> Result<(), String> {
+    scheduler.sync_rules_json(version, &rules_json)
+}
+
+#[tauri::command]
+fn take_health_reminder_runtime_snapshot(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+) -> Result<health_scheduler::HealthReminderRuntimeSnapshot, String> {
+    scheduler.take_snapshot()
+}
+
+#[tauri::command]
+fn clear_health_reminder_runtime_error(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+) -> Result<(), String> {
+    scheduler.clear_runtime_error()
+}
+
+#[tauri::command]
+fn sync_health_reminder_window_state(
+    scheduler: tauri::State<'_, health_scheduler::SchedulerHandle>,
+    foreground_visible: bool,
+) -> Result<(), String> {
+    scheduler.sync_foreground_visible(foreground_visible)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            let scheduler = health_scheduler::start(app.handle().clone());
+            app.manage(scheduler);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            clear_health_reminder_runtime_error,
+            fetch_aihot_hot_topics,
+            fetch_aihot_selected_items,
             get_data_file_path,
             load_app_state,
+            open_aihot_url,
             save_app_state,
-            fetch_aihot_selected_items,
-            fetch_aihot_hot_topics,
-            open_aihot_url
+            sync_health_reminder_rules,
+            sync_health_reminder_window_state,
+            take_health_reminder_runtime_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("运行 Tauri 应用失败");
@@ -187,7 +261,8 @@ pub fn run() {
 mod tests {
     use super::{
         aihot_client, aihot_get_request, data_file_path_from_dir, ensure_aihot_success,
-        is_allowed_aihot_url, load_app_state_from_path, save_app_state_to_path, selected_items_url,
+        is_allowed_aihot_url, legacy_data_file_path, load_app_state_from_path,
+        migrate_legacy_app_state_if_needed, save_app_state_to_path, selected_items_url,
         temporary_data_file_path, AIHOT_REQUEST_TIMEOUT_SECS, AIHOT_USER_AGENT,
     };
     use std::fs;
@@ -306,6 +381,18 @@ mod tests {
     }
 
     #[test]
+    fn legacy_state_path_uses_old_identifier_next_to_current_identifier() {
+        let current = PathBuf::from("/tmp/app-data/com.peanutdesktop.desktop/app-state.json");
+
+        let legacy = legacy_data_file_path(&current).expect("应推导旧状态路径");
+
+        assert_eq!(
+            legacy,
+            PathBuf::from("/tmp/app-data/com.personalworkconsole.desktop/app-state.json")
+        );
+    }
+
+    #[test]
     fn aihot_client_uses_fixed_timeout() {
         assert_eq!(AIHOT_REQUEST_TIMEOUT_SECS, 10);
         assert!(aihot_client().is_ok(), "应能构造带 timeout 的 AIHot client");
@@ -331,5 +418,64 @@ mod tests {
             .expect_err("429 应被映射为错误");
 
         assert_eq!(error, "AIHot 请求失败：HTTP 429");
+    }
+
+    #[test]
+    fn migrate_legacy_state_copies_old_state_when_current_missing() {
+        let dir = unique_test_dir();
+        let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+        let legacy = dir
+            .join("com.personalworkconsole.desktop")
+            .join("app-state.json");
+        fs::create_dir_all(legacy.parent().expect("旧目录应存在")).expect("应创建旧目录");
+        fs::write(&legacy, r#"{"workspace":{"id":"main"}}"#).expect("应写入旧状态");
+
+        migrate_legacy_app_state_if_needed(&current, &legacy).expect("应迁移旧状态");
+
+        assert_eq!(
+            fs::read_to_string(&current).expect("应读取新状态"),
+            r#"{"workspace":{"id":"main"}}"#
+        );
+
+        fs::remove_dir_all(dir).expect("应清理测试目录");
+    }
+
+    #[test]
+    fn migrate_legacy_state_does_not_overwrite_existing_current_state() {
+        let dir = unique_test_dir();
+        let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+        let legacy = dir
+            .join("com.personalworkconsole.desktop")
+            .join("app-state.json");
+        fs::create_dir_all(current.parent().expect("新目录应存在")).expect("应创建新目录");
+        fs::create_dir_all(legacy.parent().expect("旧目录应存在")).expect("应创建旧目录");
+        fs::write(&current, r#"{"workspace":{"id":"new"}}"#).expect("应写入新状态");
+        fs::write(&legacy, r#"{"workspace":{"id":"old"}}"#).expect("应写入旧状态");
+
+        migrate_legacy_app_state_if_needed(&current, &legacy).expect("迁移应跳过已有新状态");
+
+        assert_eq!(
+            fs::read_to_string(&current).expect("应读取新状态"),
+            r#"{"workspace":{"id":"new"}}"#
+        );
+
+        fs::remove_dir_all(dir).expect("应清理测试目录");
+    }
+
+    #[test]
+    fn migrate_legacy_state_is_noop_when_legacy_missing() {
+        let dir = unique_test_dir();
+        let current = dir.join("com.peanutdesktop.desktop").join("app-state.json");
+        let legacy = dir
+            .join("com.personalworkconsole.desktop")
+            .join("app-state.json");
+
+        migrate_legacy_app_state_if_needed(&current, &legacy).expect("旧状态缺失时应静默跳过");
+
+        assert!(!current.exists(), "旧状态缺失时不应创建新状态");
+
+        if dir.exists() {
+            fs::remove_dir_all(dir).expect("应清理测试目录");
+        }
     }
 }

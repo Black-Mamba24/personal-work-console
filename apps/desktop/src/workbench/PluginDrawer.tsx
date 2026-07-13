@@ -41,9 +41,8 @@ export function PluginDrawer({
     return null;
   }
 
-  const available = builtInPluginManifests.filter((manifest) => statuses[manifest.id] === "not-added");
+  const available = builtInPluginManifests.filter((manifest) => statuses[manifest.id] !== "visible");
   const visible = builtInPluginManifests.filter((manifest) => statuses[manifest.id] === "visible");
-  const hidden = builtInPluginManifests.filter((manifest) => statuses[manifest.id] === "hidden");
 
   return (
     <div
@@ -85,7 +84,10 @@ export function PluginDrawer({
                   <button
                     aria-label={`添加 ${manifest.name}`}
                     className="secondary-button"
-                    onClick={() => onAdd(manifest.id)}
+                    onClick={() =>
+                      statuses[manifest.id] === "hidden"
+                        ? onRestore(manifest.id)
+                        : onAdd(manifest.id)}
                     type="button"
                   >
                     添加
@@ -123,28 +125,6 @@ export function PluginDrawer({
           )}
         </Section>
 
-        <Section title="已隐藏">
-          {hidden.length > 0 ? (
-            hidden.map((manifest) => (
-              <PluginDrawerRow
-                action={
-                  <button
-                    aria-label={`恢复 ${manifest.name}`}
-                    className="secondary-button"
-                    onClick={() => onRestore(manifest.id)}
-                    type="button"
-                  >
-                    恢复
-                  </button>
-                }
-                key={manifest.id}
-                pluginId={manifest.id}
-              />
-            ))
-          ) : (
-            <p className="drawer-empty">没有已隐藏插件。</p>
-          )}
-        </Section>
       </aside>
     </div>
   );

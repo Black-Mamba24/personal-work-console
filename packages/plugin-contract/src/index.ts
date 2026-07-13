@@ -23,6 +23,7 @@ export type PluginManifest = {
 
 export type LayoutItem = {
   instanceId: string;
+  locked: boolean;
   x: number;
   y: number;
   w: number;

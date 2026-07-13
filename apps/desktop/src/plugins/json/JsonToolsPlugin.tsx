@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlatformBridge } from "../../app/platform";
 import { compressJson, formatJson } from "./jsonTools";
 
@@ -6,6 +6,12 @@ type JsonToolsPluginProps = {
   platform: PlatformBridge;
   onFormatSuccess?: () => void;
   onCompressSuccess?: () => void;
+};
+
+type JsonToast = {
+  kind: "success" | "error";
+  message: string;
+  durationMs: number;
 };
 
 export function JsonToolsPlugin({
@@ -16,9 +22,33 @@ export function JsonToolsPlugin({
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<JsonToast | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const actionSequenceRef = useRef(0);
 
-  function handleTransform(
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  function showToast(nextToast: JsonToast) {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+
+    setToast(nextToast);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, nextToast.durationMs);
+  }
+
+  async function handleTransform(
     transform: (value: string) => ReturnType<typeof formatJson>,
+    successMessage: string,
     onSuccess?: () => void,
   ) {
     const result = transform(input);
@@ -27,17 +57,25 @@ export function JsonToolsPlugin({
       return;
     }
 
+    const sequence = ++actionSequenceRef.current;
     setOutput(result.output);
     setError(null);
     onSuccess?.();
-  }
 
-  function handleCopyOutput() {
-    if (!output) {
-      return;
+    try {
+      await platform.writeClipboard(result.output);
+      if (actionSequenceRef.current === sequence) {
+        showToast({ kind: "success", message: successMessage, durationMs: 2000 });
+      }
+    } catch {
+      if (actionSequenceRef.current === sequence) {
+        showToast({
+          kind: "error",
+          message: "已生成输出，但复制失败",
+          durationMs: 3000,
+        });
+      }
     }
-
-    void platform.writeClipboard(output);
   }
 
   return (
@@ -46,27 +84,29 @@ export function JsonToolsPlugin({
         <button
           className="ghost-button"
           data-card-primary-action="true"
-          onClick={() => handleTransform(formatJson, onFormatSuccess)}
+          onClick={() => void handleTransform(formatJson, "已格式化并复制", onFormatSuccess)}
           type="button"
         >
           格式化
         </button>
         <button
           className="ghost-button"
-          onClick={() => handleTransform(compressJson, onCompressSuccess)}
+          onClick={() => void handleTransform(compressJson, "已压缩并复制", onCompressSuccess)}
           type="button"
         >
           压缩
         </button>
-        <button
-          className="ghost-button"
-          disabled={!output}
-          onClick={handleCopyOutput}
-          type="button"
-        >
-          复制输出
-        </button>
       </div>
+
+      {toast ? (
+        <div
+          aria-live="polite"
+          className={`json-tools__toast json-tools__toast--${toast.kind}`}
+          role="status"
+        >
+          {toast.message}
+        </div>
+      ) : null}
 
       <div className="json-tools__panes">
         <label className="json-tools__pane">

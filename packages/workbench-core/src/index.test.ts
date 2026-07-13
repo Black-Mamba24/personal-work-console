@@ -6,6 +6,7 @@ import {
   getPluginDrawerStatus,
   removePluginFromWorkbench,
   resetLayout,
+  setPluginLayoutLocked,
   updateLayout,
 } from "./index";
 
@@ -36,6 +37,40 @@ describe("workbench core", () => {
     });
     expect(state.layout[0]).toMatchObject({ instanceId: "json-tools-main", w: 4, h: 3 });
     expect(state.diagnostics.pluginInstancesAdded).toBe(1);
+  });
+
+  it("新插件默认解锁", () => {
+    const state = addOrRestorePlugin(createEmptyAppState(now), "json-tools", now);
+
+    expect(state.layout[0].locked).toBe(false);
+    expect(state.pluginInstances[0].lastLayout?.locked).toBe(false);
+  });
+
+  it("切换锁定会同步 layout 与 lastLayout", () => {
+    const added = addOrRestorePlugin(createEmptyAppState(now), "json-tools", now);
+    const locked = setPluginLayoutLocked(added, "json-tools-main", true, later);
+
+    expect(locked.layout[0].locked).toBe(true);
+    expect(locked.pluginInstances[0].lastLayout?.locked).toBe(true);
+  });
+
+  it("移除后恢复保留锁定状态", () => {
+    const added = addOrRestorePlugin(createEmptyAppState(now), "json-tools", now);
+    const locked = setPluginLayoutLocked(added, "json-tools-main", true, later);
+    const removed = removePluginFromWorkbench(locked, "json-tools-main", later);
+    const restored = addOrRestorePlugin(removed, "json-tools", later);
+
+    expect(restored.layout[0].locked).toBe(true);
+    expect(restored.pluginInstances[0].lastLayout?.locked).toBe(true);
+  });
+
+  it("重置位置尺寸时保留锁定状态", () => {
+    const added = addOrRestorePlugin(createEmptyAppState(now), "json-tools", now);
+    const locked = setPluginLayoutLocked(added, "json-tools-main", true, later);
+    const reset = resetLayout(locked, later);
+
+    expect(reset.layout[0].locked).toBe(true);
+    expect(reset.pluginInstances[0].lastLayout?.locked).toBe(true);
   });
 
   it("恢复插件时选择最近的不重叠位置而不是布局底部", () => {
@@ -81,7 +116,8 @@ describe("workbench core", () => {
       "qr-code-generator",
       now,
     );
-    const hidden = removePluginFromWorkbench(visible, "qr-code-generator-main", later);
+    const locked = setPluginLayoutLocked(visible, "qr-code-generator-main", true, later);
+    const hidden = removePluginFromWorkbench(locked, "qr-code-generator-main", later);
     const withTooWidePreference = {
       ...hidden,
       pluginInstances: hidden.pluginInstances.map((instance) =>
@@ -96,7 +132,7 @@ describe("workbench core", () => {
       (item) => item.instanceId === "qr-code-generator-main",
     );
 
-    expect(restoredLayout).toMatchObject({ x: 8, y: 0, w: 4, h: 4 });
+    expect(restoredLayout).toMatchObject({ x: 8, y: 0, w: 4, h: 4, locked: true });
     expect(restoredLayout!.w).toBeGreaterThan(0);
     expect(restoredLayout!.h).toBeGreaterThan(0);
     expect(restoredLayout!.x + restoredLayout!.w).toBeLessThanOrEqual(12);
@@ -223,6 +259,7 @@ describe("workbench core", () => {
       { ...hiddenState.layout[0], x: 5, y: 6 },
       {
         instanceId: "unknown-main",
+        locked: false,
         x: 9,
         y: 9,
         w: 4,
@@ -234,6 +271,7 @@ describe("workbench core", () => {
       },
       {
         instanceId: "qr-code-generator-main",
+        locked: false,
         x: 7,
         y: 7,
         w: 4,

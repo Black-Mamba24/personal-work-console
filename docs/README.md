@@ -17,10 +17,10 @@ PRD 用于表达产品需求，不直接指导 Codex 编写代码。“增量”
    - 状态：迁移完成；验收结果见[文档迭代目录验收记录](changes/0003-document-iteration-structure/superpowers/reviews/document-iteration-acceptance.md)
 4. [Change 0004：工作台体验与品牌更新](changes/0004-workbench-experience-and-brand-refresh/README.md)
    - 父迭代：`0003-document-iteration-structure`
-   - 状态：已结束；当前全量需求基线仍为 Change 0003，0004 作为后续增量需求参考
+   - 状态：已实现；2026-07-12 用户验收通过，证据见[验收记录](changes/0004-workbench-experience-and-brand-refresh/superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
 5. [Change 0005：AI资讯插件与 README 更新](changes/0005-ai-news-plugin-and-readme-refresh/README.md)
    - 父迭代：`0004-workbench-experience-and-brand-refresh`
-   - 状态：已实现；最终审查修复与本地验证已完成，待最终合入
+   - 状态：已实现；最终审查修复与本地验证已完成，待本地验收与最终合入
 
 ## 当前产品需求参考
 
@@ -32,7 +32,7 @@ Change 0003 是最后一份全量产品需求基线：
 - [二维码生成器插件需求](changes/0003-document-iteration-structure/prd/plugins/qr-code-generator.md)
 - [文档迭代治理 PRD](changes/0003-document-iteration-structure/prd/document-iteration-prd.md)
 
-Change 0004 已结束，其[增量产品需求](changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md)与[实施 spec](changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md)作为 Change 0005 的父迭代参考。
+Change 0004 已形成相对该基线的[已确认增量产品需求](changes/0004-workbench-experience-and-brand-refresh/prd/iteration-prd.md)，并已在 2026-07-12 完成用户验收；其[实施 spec](changes/0004-workbench-experience-and-brand-refresh/superpowers/specs/workbench-experience-and-brand-refresh.md)作为 Change 0005 的父迭代参考。
 
 Change 0005 已形成相对父迭代的[增量产品需求](changes/0005-ai-news-plugin-and-readme-refresh/prd/iteration-prd.md)、[已批准技术规格](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/specs/ai-news-plugin-and-readme-refresh.md)、[实施计划](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/plans/ai-news-plugin-and-readme-refresh.md)与[验收记录](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md)。最终合入前以验收记录中的验证结果和剩余风险为准。
 

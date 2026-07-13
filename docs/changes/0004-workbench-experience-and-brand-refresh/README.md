@@ -2,7 +2,7 @@
 
 - Change ID：`0004-workbench-experience-and-brand-refresh`
 - 父迭代：[Change 0003：文档迭代结构](../0003-document-iteration-structure/README.md)
-- 状态：已结束，作为 Change 0005 的父迭代参考
+- 状态：已实现；2026-07-12 用户验收通过
 - 类型：产品行为、插件交互、桌面品牌与可靠性修复
 
 ## 目标
@@ -50,5 +50,8 @@ PRD 只承担产品参考作用。脑暴完成并经用户确认后，在 `super
 spec 已获得用户书面批准，实施计划见：
 
 - [花生桌面工作台体验与品牌更新实施计划](superpowers/plans/workbench-experience-and-brand-refresh.md)
+- [Change 0004 验收记录](superpowers/reviews/workbench-experience-and-brand-refresh-acceptance.md)
 
-本 change 已结束；后续新增需求通过新的 change 增量 PRD 记录。
+当前已完成卡片级锁定、插件交互修复、原生提醒调度、通知运行时快照同步，以及“花生桌面”品牌更新。真实打包应用已通过前台、最小化、隐藏、完全退出和重启不补发验收。第五轮验收修复已将 bundle identifier 切换为 `com.peanutdesktop.desktop`，把旧 `com.personalworkconsole.desktop` 数据迁移到新数据目录，并验证当前安装包 `CFBundleIconFile=peanut-desktop-v2.icns`、图标哈希和 LaunchServices 新注册链路。
+
+用户已在 2026-07-12 确认验收通过，本 change 收口为“已实现”。后续新增产品变化通过新 change 记录，不回写本 change 的 PRD。
