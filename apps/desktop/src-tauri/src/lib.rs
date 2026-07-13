@@ -81,23 +81,24 @@ fn save_app_state_to_path(path: &Path, state_json: &str) -> Result<(), String> {
     fs::rename(&temp_path, path).map_err(|error| error.to_string())
 }
 
-fn selected_items_url(since: &str, take: u16) -> Result<Url, String> {
+fn selected_items_url(since: &str, take: u16, cursor: Option<&str>) -> Result<Url, String> {
     if take == 0 || take > 100 {
         return Err("AIHot take 必须在 1 到 100 之间".to_string());
     }
 
     let mut url = Url::parse(&format!("{AIHOT_BASE_URL}/api/public/items"))
         .map_err(|error| error.to_string())?;
-    url.query_pairs_mut()
-        .append_pair("mode", "selected")
-        .append_pair("since", since)
-        .append_pair("take", &take.to_string());
+    {
+        let mut query = url.query_pairs_mut();
+        query
+            .append_pair("mode", "selected")
+            .append_pair("since", since)
+            .append_pair("take", &take.to_string());
+        if let Some(cursor) = cursor.filter(|value| !value.is_empty()) {
+            query.append_pair("cursor", cursor);
+        }
+    }
     Ok(url)
-}
-
-fn hot_topics_url() -> Result<Url, String> {
-    Url::parse(&format!("{AIHOT_BASE_URL}/api/public/hot-topics"))
-        .map_err(|error| error.to_string())
 }
 
 fn aihot_client() -> Result<reqwest::Client, String> {
@@ -182,13 +183,12 @@ fn save_app_state(app: AppHandle, state_json: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn fetch_aihot_selected_items(since: String, take: u16) -> Result<String, String> {
-    fetch_aihot_url(selected_items_url(&since, take)?).await
-}
-
-#[tauri::command]
-async fn fetch_aihot_hot_topics() -> Result<String, String> {
-    fetch_aihot_url(hot_topics_url()?).await
+async fn fetch_aihot_selected_items(
+    since: String,
+    take: u16,
+    cursor: Option<String>,
+) -> Result<String, String> {
+    fetch_aihot_url(selected_items_url(&since, take, cursor.as_deref())?).await
 }
 
 #[tauri::command]
@@ -243,7 +243,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             clear_health_reminder_runtime_error,
-            fetch_aihot_hot_topics,
             fetch_aihot_selected_items,
             get_data_file_path,
             load_app_state,
@@ -350,16 +349,27 @@ mod tests {
 
     #[test]
     fn selected_items_url_contains_fixed_mode_since_and_take() {
-        let url =
-            selected_items_url("2026-07-10T16:00:00.000Z", 100).expect("应构造 selected items URL");
+        let url = selected_items_url("2026-07-10T16:00:00.000Z", 100, None)
+            .expect("应构造 selected items URL");
 
         assert_eq!(url.as_str(), "https://aihot.virxact.com/api/public/items?mode=selected&since=2026-07-10T16%3A00%3A00.000Z&take=100");
     }
 
     #[test]
+    fn selected_items_url_appends_opaque_cursor() {
+        let url = selected_items_url("2026-07-06T16:00:00.000Z", 100, Some("opaque+/="))
+            .expect("应构造带 cursor 的 selected items URL");
+
+        assert_eq!(
+            url.as_str(),
+            "https://aihot.virxact.com/api/public/items?mode=selected&since=2026-07-06T16%3A00%3A00.000Z&take=100&cursor=opaque%2B%2F%3D",
+        );
+    }
+
+    #[test]
     fn selected_items_url_rejects_zero_take() {
-        let error =
-            selected_items_url("2026-07-10T16:00:00.000Z", 0).expect_err("take 为 0 时应失败");
+        let error = selected_items_url("2026-07-10T16:00:00.000Z", 0, None)
+            .expect_err("take 为 0 时应失败");
 
         assert_eq!(error, "AIHot take 必须在 1 到 100 之间");
     }
@@ -367,7 +377,7 @@ mod tests {
     #[test]
     fn aihot_request_uses_declared_user_agent() {
         let client = aihot_client().expect("应构造 AIHot client");
-        let url = reqwest::Url::parse("https://aihot.virxact.com/api/public/hot-topics")
+        let url = reqwest::Url::parse("https://aihot.virxact.com/api/public/items")
             .expect("测试 URL 应合法");
         let request = aihot_get_request(&client, url).expect("应构造请求");
 

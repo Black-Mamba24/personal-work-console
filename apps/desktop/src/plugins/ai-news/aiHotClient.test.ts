@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   fetchDailyNews,
-  fetchHotTopics,
+  fetchHotNews,
   getShanghaiDateKey,
   getTopScoredIds,
   openAiHotUrl,
@@ -19,26 +19,24 @@ const invokeMock = vi.mocked(invoke);
 function transport(payload: unknown): AiHotTransport {
   return {
     fetchSelectedItems: vi.fn(async () => payload),
-    fetchHotTopics: vi.fn(async () => payload),
   };
 }
 
 describe("aiHotClient", () => {
-  it("通过 Tauri 固定命令请求每日资讯和热点资讯", async () => {
-    invokeMock.mockResolvedValueOnce(JSON.stringify({ items: [] }));
+  it("通过 Tauri 固定命令请求 selected items 并透传 cursor", async () => {
     invokeMock.mockResolvedValueOnce(JSON.stringify({ items: [] }));
 
     await tauriAiHotTransport.fetchSelectedItems({
       since: "2026-07-10T16:00:00.000Z",
       take: 100,
+      cursor: "next-page",
     });
-    await tauriAiHotTransport.fetchHotTopics();
 
-    expect(invokeMock).toHaveBeenNthCalledWith(1, "fetch_aihot_selected_items", {
+    expect(invokeMock).toHaveBeenCalledWith("fetch_aihot_selected_items", {
       since: "2026-07-10T16:00:00.000Z",
       take: 100,
+      cursor: "next-page",
     });
-    expect(invokeMock).toHaveBeenNthCalledWith(2, "fetch_aihot_hot_topics");
   });
 
   it("通过 Tauri 固定命令打开 AIHot 链接", async () => {
@@ -234,61 +232,128 @@ describe("aiHotClient", () => {
     );
   });
 
-  it("解码热点资讯并保留 API 顺序", async () => {
-    const topics = await fetchHotTopics({
-      transport: transport({
-        items: [
-          {
-            id: "hot-1",
-            source: "AIHot",
-            title: "热点一",
-            summary: "热点摘要",
-            permalink: "https://aihot.virxact.com/items/hot-1",
-            publishedAt: "2026-07-12T01:00:00.000Z",
-            sourceCount: 12,
-          },
-          {
-            id: "hot-2",
-            source: "AIHot",
-            title: "热点二",
-            permalink: "https://aihot.virxact.com/items/hot-2",
-            sourceCount: 8,
-          },
-        ],
-      }),
+  it("读取最近 7 个北京时间自然日全部分页并按 score 倒序取前 10 条", async () => {
+    const firstPage = Array.from({ length: 10 }, (_, index) => ({
+      id: `first-${index}`,
+      source: "AIHot",
+      title: `首屏 ${index}`,
+      summary: "摘要",
+      permalink: `https://aihot.virxact.com/items/first-${index}`,
+      publishedAt: "2026-07-12T01:00:00.000Z",
+      score: 70 - index,
+    }));
+    const fetchSelectedItems = vi.fn(async ({ cursor }: { cursor?: string }) =>
+      cursor
+        ? {
+            items: [
+              {
+                id: "second-high",
+                source: "AIHot",
+                title: "第二页最高分",
+                summary: "摘要",
+                permalink: "https://aihot.virxact.com/items/second-high",
+                publishedAt: "2026-07-07T01:00:00.000Z",
+                score: 99,
+              },
+              {
+                id: "second-null",
+                source: "AIHot",
+                title: "无分数",
+                summary: "摘要",
+                permalink: "https://aihot.virxact.com/items/second-null",
+                publishedAt: "2026-07-07T00:00:00.000Z",
+                score: null,
+              },
+            ],
+            hasNext: false,
+            nextCursor: null,
+          }
+        : { items: firstPage, hasNext: true, nextCursor: "next-page" },
+    );
+
+    const result = await fetchHotNews({
+      now: new Date("2026-07-12T02:30:00.000Z"),
+      transport: { fetchSelectedItems },
     });
 
-    expect(topics).toEqual([
-      expect.objectContaining({ id: "hot-1", title: "热点一", sourceCount: 12 }),
-      expect.objectContaining({ id: "hot-2", title: "热点二", summary: null, publishedAt: null }),
-    ]);
+    expect(fetchSelectedItems).toHaveBeenNthCalledWith(1, {
+      since: "2026-07-05T16:00:00.000Z",
+      take: 100,
+    });
+    expect(fetchSelectedItems).toHaveBeenNthCalledWith(2, {
+      since: "2026-07-05T16:00:00.000Z",
+      take: 100,
+      cursor: "next-page",
+    });
+    expect(result).toHaveLength(10);
+    expect(result[0]).toMatchObject({ id: "second-high", score: 99 });
+    expect(result.map((item) => item.score)).toEqual([99, 70, 69, 68, 67, 66, 65, 64, 63, 62]);
   });
 
-  it("跳过非 AIHot permalink 的热点资讯", async () => {
-    const topics = await fetchHotTopics({
+  it("score 并列时保持 API 原有相对顺序", async () => {
+    const result = await fetchHotNews({
+      now: new Date("2026-07-12T02:30:00.000Z"),
       transport: transport({
         items: [
           {
-            id: "hot-1",
+            id: "first",
             source: "AIHot",
-            title: "热点一",
-            permalink: "https://aihot.virxact.com/items/hot-1",
-            sourceCount: 12,
+            title: "先返回",
+            summary: "摘要",
+            permalink: "https://aihot.virxact.com/items/first",
+            publishedAt: "2026-07-12T01:00:00.000Z",
+            score: 88,
           },
           {
-            id: "external-hot",
+            id: "second",
             source: "AIHot",
-            title: "外部热点",
-            permalink: "https://example.com/items/external-hot",
-            sourceCount: 8,
+            title: "后返回",
+            summary: "摘要",
+            permalink: "https://aihot.virxact.com/items/second",
+            publishedAt: "2026-07-11T01:00:00.000Z",
+            score: 88,
           },
         ],
+        hasNext: false,
       }),
     });
 
-    expect(topics).toEqual([
-      expect.objectContaining({ id: "hot-1", title: "热点一" }),
-    ]);
+    expect(result.map((item) => item.id)).toEqual(["first", "second"]);
+  });
+
+  it("hasNext 为 true 但缺少 nextCursor 时拒绝不完整热点排名", async () => {
+    await expect(
+      fetchHotNews({
+        now: new Date("2026-07-12T02:30:00.000Z"),
+        transport: transport({ items: [], hasNext: true }),
+      }),
+    ).rejects.toThrow("AIHot 响应缺少 nextCursor");
+  });
+
+  it.each([
+    ["缺失", { items: [] }],
+    ["字符串", { items: [], hasNext: "false" }],
+  ])("hasNext %s时拒绝不完整热点排名", async (_label, payload) => {
+    await expect(fetchHotNews({
+      now: new Date("2026-07-12T02:30:00.000Z"),
+      transport: transport(payload),
+    })).rejects.toThrow("AIHot 响应 hasNext 必须是布尔值");
+  });
+
+  it("重复 nextCursor 时停止翻页", async () => {
+    const fetchSelectedItems = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [], hasNext: true, nextCursor: "same" })
+      .mockResolvedValueOnce({ items: [], hasNext: true, nextCursor: "same" })
+      .mockResolvedValueOnce({ items: [], hasNext: false });
+
+    await expect(
+      fetchHotNews({
+        now: new Date("2026-07-12T02:30:00.000Z"),
+        transport: { fetchSelectedItems },
+      }),
+    ).rejects.toThrow("AIHot 响应包含重复 nextCursor");
+    expect(fetchSelectedItems).toHaveBeenCalledTimes(2);
   });
 
   it("用 Asia/Shanghai 生成日期键，不跟随设备本地时区", () => {

@@ -1,4 +1,8 @@
-import type { LayoutItem, PluginInstance } from "@pwc/plugin-contract";
+import {
+  getBuiltInPluginManifest,
+  type LayoutItem,
+  type PluginInstance,
+} from "@pwc/plugin-contract";
 
 export type HealthReminderRule = {
   id: string;
@@ -110,6 +114,19 @@ function normalizeLayoutItem(value: StoredLayoutItem): LayoutItem {
   return { ...value, locked: value.locked ?? true };
 }
 
+function normalizePluginLayoutItem(
+  value: StoredLayoutItem,
+  pluginId: PluginInstance["pluginId"] | undefined,
+): LayoutItem {
+  const layout = normalizeLayoutItem(value);
+  if (pluginId !== "ai-news") {
+    return layout;
+  }
+
+  const bounds = getBuiltInPluginManifest(pluginId).layout;
+  return { ...layout, minH: bounds.minH, maxW: bounds.maxW };
+}
+
 function isPluginInstance(value: unknown): value is StoredPluginInstance {
   return (
     isRecord(value) &&
@@ -189,14 +206,22 @@ export function decodeAppState(raw: string): AppState {
     throw new Error("本地状态文件结构无效");
   }
 
+  const pluginIdByInstanceId = new Map(
+    value.pluginInstances.map((instance) => [instance.instanceId, instance.pluginId] as const),
+  );
+
   return {
     workspace: value.workspace,
     pluginInstances: value.pluginInstances.map((instance) => ({
       ...instance,
       lastLayout:
-        instance.lastLayout === null ? null : normalizeLayoutItem(instance.lastLayout),
+        instance.lastLayout === null
+          ? null
+          : normalizePluginLayoutItem(instance.lastLayout, instance.pluginId),
     })),
-    layout: value.layout.map(normalizeLayoutItem),
+    layout: value.layout.map((item) =>
+      normalizePluginLayoutItem(item, pluginIdByInstanceId.get(item.instanceId)),
+    ),
     healthReminderRules: value.healthReminderRules,
     diagnostics: decodeDiagnostics(value.diagnostics),
   };

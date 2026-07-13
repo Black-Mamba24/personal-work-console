@@ -2,7 +2,7 @@
 
 - Change ID：`0005-ai-news-plugin-and-readme-refresh`
 - 父迭代：[Change 0004：工作台体验与品牌更新](../0004-workbench-experience-and-brand-refresh/README.md)
-- 状态：已实现；最终审查修复与本地验证已完成，待最终合入
+- 状态：已实现；2026-07-14 用户验收通过
 - 类型：产品文档、内置插件、远程公开资讯读取
 
 ## 目标
@@ -16,7 +16,7 @@
 - 新增 `AI资讯` 内置插件。
 - `AI资讯` 包含 `每日资讯` 和 `热点资讯` 两个 Tab。
 - `每日资讯` 读取 AIHot 精选条目，按北京时间展示今天和昨天的资讯。
-- `热点资讯` 读取 AIHot 当前热点，超过 10 条时做插件内本地分页。
+- `热点资讯` 读取最近 7 个北京时间自然日的 AIHot 精选资讯，按 `score` 倒序展示前 10 条。
 - 插件已添加到工作台时，软件启动刷新一次，并每 5 分钟自动刷新；插件处于可添加状态时不刷新。
 - 用户可以手动点击刷新。
 - AIHot 数据只保存在运行期内存，不写入本地持久化状态。
@@ -27,8 +27,10 @@
 - 每日资讯使用 `GET /api/public/items?mode=selected`，不使用 `/daily` 日报接口。
 - 每日资讯的“今天/昨天”按 `Asia/Shanghai` 日期边界判断。
 - 当天和昨天全部每日资讯中，按 `score` 取 TOP2，标题加粗展示；不再使用“收藏数”字段。
-- 热点资讯使用 `GET /api/public/hot-topics`，保持 API 返回顺序。
-- `/hot-topics` 当前没有服务端分页；只有返回超过 10 条时，前端做上一页/下一页分页。
+- 2026-07-13 校验时，`GET /api/public/hot-topics` 返回空结果，因此热点资讯不再依赖该端点。
+- 热点资讯通过 `GET /api/public/items?mode=selected` 串行读取最近 7 个北京时间自然日的全部分页，再按 `score` 倒序取前 10 条。
+- `每日资讯` 与 `热点资讯` 使用和二维码插件“生成/解码”一致的一体式分段控件。
+- 手动刷新按钮只显示刷新图标，并保留 `刷新AI资讯` 的可访问名称。
 - 标题跳转默认打开 AIHot 站内 `permalink`。
 - 原始来源只展示为出处，不额外提供原文跳转按钮。
 - 应用退出后不刷新资讯，这是正常边界。
@@ -46,4 +48,4 @@
 - [AI资讯插件与 README 更新实施计划](superpowers/plans/ai-news-plugin-and-readme-refresh.md)
 - [AI资讯插件与 README 更新验收记录](superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md)
 
-技术规格已批准并完成实施；最终合入前以验收记录中的测试结果和剩余风险为准。
+技术规格已实施完成；用户于 2026-07-14 确认全部验收通过，并批准提交、合入 `main` 和推送。

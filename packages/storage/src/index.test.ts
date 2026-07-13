@@ -187,8 +187,32 @@ describe("decodeAppState", () => {
     });
   });
 
-  it("读回 AI资讯 插件实例和布局", () => {
+  it("读取旧状态时只同步 AI资讯布局边界", () => {
     const state = createEmptyAppState("2026-07-12T00:00:00.000Z");
+    const aiLayout = {
+      instanceId: "ai-news-main",
+      locked: false,
+      x: 0,
+      y: 4,
+      w: 8,
+      h: 4,
+      minW: 4,
+      minH: 4,
+      maxW: 8,
+      maxH: 8,
+    };
+    const jsonLayout = {
+      instanceId: "json-tools-main",
+      locked: true,
+      x: 8,
+      y: 0,
+      w: 4,
+      h: 3,
+      minW: 3,
+      minH: 2,
+      maxW: 8,
+      maxH: 8,
+    };
     state.pluginInstances = [
       {
         instanceId: "ai-news-main",
@@ -197,32 +221,30 @@ describe("decodeAppState", () => {
         enabled: true,
         visibleOnWorkbench: true,
         config: {},
-        lastLayout: {
-          instanceId: "ai-news-main",
-          locked: false,
-          x: 0,
-          y: 0,
-          w: 6,
-          h: 5,
-          minW: 4,
-          minH: 4,
-          maxW: 8,
-          maxH: 8,
-        },
+        lastLayout: aiLayout,
         createdAt: "2026-07-12T00:00:00.000Z",
         updatedAt: "2026-07-12T00:00:00.000Z",
       },
+      {
+        instanceId: "json-tools-main",
+        pluginId: "json-tools",
+        title: "JSON 工具",
+        enabled: true,
+        visibleOnWorkbench: true,
+        config: {},
+        lastLayout: jsonLayout,
+        createdAt: "2026-07-09T00:00:00.000Z",
+        updatedAt: "2026-07-09T00:00:00.000Z",
+      },
     ];
-    state.layout = [state.pluginInstances[0].lastLayout!];
+    state.layout = [aiLayout, jsonLayout];
 
     const decoded = decodeAppState(JSON.stringify(state));
+    const expectedAiLayout = { ...aiLayout, minH: 3, maxW: 12 };
 
-    expect(decoded.pluginInstances[0]).toMatchObject({
-      instanceId: "ai-news-main",
-      pluginId: "ai-news",
-      title: "AI资讯",
-    });
-    expect(decoded.layout).toEqual(state.layout);
+    expect(decoded.layout).toEqual([expectedAiLayout, jsonLayout]);
+    expect(decoded.pluginInstances[0].lastLayout).toEqual(expectedAiLayout);
+    expect(decoded.pluginInstances[1].lastLayout).toEqual(jsonLayout);
   });
 
   it("将非法诊断计数回退为零", () => {

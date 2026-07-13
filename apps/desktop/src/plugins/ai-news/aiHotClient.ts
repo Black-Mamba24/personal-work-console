@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 const SHANGHAI_TIME_ZONE = "Asia/Shanghai";
 const DAILY_TAKE = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOT_WINDOW_DAYS = 7;
+const HOT_LIMIT = 10;
 
 export type AiNewsItem = {
   id: string;
@@ -12,16 +14,6 @@ export type AiNewsItem = {
   permalink: string;
   publishedAt: string;
   score: number | null;
-};
-
-export type AiHotTopic = {
-  id: string;
-  source: string;
-  title: string;
-  summary: string | null;
-  permalink: string;
-  publishedAt: string | null;
-  sourceCount: number;
 };
 
 export type DailyNewsGroup = {
@@ -38,17 +30,12 @@ export type DailyNewsResult = {
 };
 
 export type AiHotTransport = {
-  fetchSelectedItems(input: { since: string; take: number }): Promise<unknown>;
-  fetchHotTopics(): Promise<unknown>;
+  fetchSelectedItems(input: { since: string; take: number; cursor?: string }): Promise<unknown>;
 };
 
 export const tauriAiHotTransport: AiHotTransport = {
   async fetchSelectedItems(input) {
     const raw = await invoke<string>("fetch_aihot_selected_items", input);
-    return JSON.parse(raw) as unknown;
-  },
-  async fetchHotTopics() {
-    const raw = await invoke<string>("fetch_aihot_hot_topics");
     return JSON.parse(raw) as unknown;
   },
 };
@@ -62,7 +49,8 @@ export type FetchDailyNewsOptions = {
   transport?: AiHotTransport;
 };
 
-export type FetchHotTopicsOptions = {
+export type FetchHotNewsOptions = {
+  now?: Date;
   transport?: AiHotTransport;
 };
 
@@ -173,29 +161,6 @@ function decodeNewsItems(payload: unknown): AiNewsItem[] {
   });
 }
 
-function decodeHotTopics(payload: unknown): AiHotTopic[] {
-  return readItems(payload).flatMap((entry) => {
-    const record = asRecord(entry);
-    const title = readString(record, "title");
-    const source = readString(record, "source");
-    const permalink = readString(record, "permalink");
-
-    if (!title || !source || !permalink || !isAiHotPermalink(permalink)) {
-      return [];
-    }
-
-    return [{
-      id: readString(record, "id") ?? permalink,
-      source,
-      title,
-      summary: readOptionalString(record, "summary"),
-      permalink,
-      publishedAt: readOptionalString(record, "publishedAt"),
-      sourceCount: readFiniteNumber(record, "sourceCount") ?? 0,
-    }];
-  });
-}
-
 export function getTopScoredIds(items: Array<Pick<AiNewsItem, "id" | "score">>): Set<string> {
   return new Set(
     items
@@ -234,7 +199,46 @@ export async function fetchDailyNews(options: FetchDailyNewsOptions = {}): Promi
   };
 }
 
-export async function fetchHotTopics(options: FetchHotTopicsOptions = {}): Promise<AiHotTopic[]> {
+export async function fetchHotNews(options: FetchHotNewsOptions = {}): Promise<AiNewsItem[]> {
   const transport = options.transport ?? tauriAiHotTransport;
-  return decodeHotTopics(await transport.fetchHotTopics());
+  const todayStartUtcMs = shanghaiDateKeyToUtcMs(getShanghaiDateKey(options.now ?? new Date()));
+  const since = new Date(todayStartUtcMs - (HOT_WINDOW_DAYS - 1) * DAY_MS).toISOString();
+  const items: AiNewsItem[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+
+  do {
+    const payload = await transport.fetchSelectedItems({
+      since,
+      take: DAILY_TAKE,
+      ...(cursor ? { cursor } : {}),
+    });
+    items.push(...decodeNewsItems(payload));
+
+    const record = asRecord(payload);
+    const hasNext = record.hasNext;
+    if (typeof hasNext !== "boolean") {
+      throw new Error("AIHot 响应 hasNext 必须是布尔值");
+    }
+    if (!hasNext) {
+      cursor = undefined;
+    } else {
+      cursor = readString(record, "nextCursor") ?? undefined;
+      if (!cursor) {
+        throw new Error("AIHot 响应缺少 nextCursor");
+      }
+      if (seenCursors.has(cursor)) {
+        throw new Error("AIHot 响应包含重复 nextCursor");
+      }
+      seenCursors.add(cursor);
+    }
+  } while (cursor);
+
+  return items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.score !== null)
+    .sort((left, right) =>
+      (right.item.score ?? 0) - (left.item.score ?? 0) || left.index - right.index)
+    .slice(0, HOT_LIMIT)
+    .map(({ item }) => item);
 }

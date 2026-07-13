@@ -1,132 +1,93 @@
-# Task 8 报告：JSON 工具插件
+# Task 8 执行报告
 
-## 改动文件
+状态：DONE
 
-- `apps/desktop/src/plugins/json/jsonTools.ts`
-- `apps/desktop/src/plugins/json/jsonTools.test.ts`
-- `apps/desktop/src/plugins/json/JsonToolsPlugin.tsx`
-- `apps/desktop/src/workbench/WorkbenchPage.tsx`
-- `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
-- `apps/desktop/src/app/app.css`
+## 修改文件
 
-## TDD 证据
+- `packages/plugin-contract/src/index.ts`
+- `packages/plugin-contract/src/index.test.ts`
+- `packages/storage/src/index.ts`
+- `packages/storage/src/index.test.ts`
 
-1. 先新增 `apps/desktop/src/plugins/json/jsonTools.test.ts`，并补充 `WorkbenchPage` 的 JSON 插件集成测试。
-2. 首次运行：
+未修改其他已有 0005 变更、文档或其他插件组件。
 
-   ```bash
-   npm run test --workspace apps/desktop -- --run src/plugins/json/jsonTools.test.ts
-   ```
+## RED
 
-   失败，错误为：
-
-   ```text
-   Failed to resolve import "./jsonTools" from "src/plugins/json/jsonTools.test.ts". Does the file exist?
-   ```
-
-3. 在失败用例约束下实现 `jsonTools.ts`、`JsonToolsPlugin.tsx`，并将工作台中的 JSON 占位卡片替换为真实插件。
-4. 补测通过后，修复 `jsonTools.test.ts` 中联合类型收窄不足导致的 `tsc` 构建错误，再次执行完整验证。
-
-## 运行命令和结果
-
-### 1. JSON 工具目标测试
+原始简报命令：
 
 ```bash
-npm run test --workspace apps/desktop -- --run src/plugins/json/jsonTools.test.ts
+npm run test --workspace @pwc/plugin-contract
+npm run test --workspace @pwc/storage
 ```
 
-结果：通过，`1` 个测试文件，`4` 条测试全部通过。
+失败原因：当前环境没有 `npm`，命令直接报 `zsh: command not found: npm`，未进入测试运行器。
 
-### 2. 桌面端全量测试
+使用仓库已安装的 Node + Vitest 等价入口完成实际 RED：
 
 ```bash
-npm run test --workspace apps/desktop -- --run
+/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node node_modules/vitest/vitest.mjs run packages/plugin-contract/src/index.test.ts
+/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node node_modules/vitest/vitest.mjs run packages/storage/src/index.test.ts
 ```
 
-结果：通过，`6` 个测试文件，`53` 条测试全部通过。
+结果：plugin-contract 4 个测试中 1 个失败，收到旧 `minH: 4`、`maxW: 8`；storage 10 个测试中 1 个失败，旧 AI资讯布局未同步边界。失败均为预期行为缺失。
 
-### 3. 桌面端构建
+## GREEN
+
+实现后运行：
 
 ```bash
-npm run build --workspace apps/desktop
+/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node node_modules/vitest/vitest.mjs run packages/plugin-contract/src/index.test.ts
+/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node node_modules/vitest/vitest.mjs run packages/storage/src/index.test.ts
+/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node node_modules/vitest/vitest.mjs run packages/workbench-core/src/index.test.ts
 ```
 
-结果：通过，`tsc` 和 `vite build` 均成功完成。
+结果：plugin-contract 4/4、storage 10/10、workbench-core 17/17，通过。
 
-## 对抗性审查结论
+按各 workspace 实际目录运行全量测试：桌面 12 个测试文件、138 个测试通过；三个 packages 合计 31 个测试通过，共 169 个测试通过。
 
-- JSON 输入和输出只保存在 `JsonToolsPlugin` 本地 React state 中，没有写入 `AppState`、`packages/storage`、diagnostics 或日志。
-- `格式化` 调用 `formatJson`，`压缩` 调用 `compressJson`，行为与 task brief 一致。
-- 解析失败时仅更新错误信息，不覆盖用户输入，也不覆盖上一份合法输出。
-- `复制输出` 在输出为空时禁用，点击时通过 `platform.writeClipboard(output)` 写入剪贴板。
-- 本次未接入 AI、API Key、插件市场、第三方插件加载，也未触碰健康提醒和二维码业务逻辑。
-- 正式代码未引用 `prototypes/`。
-- UI 保持在工作台插件卡片内部的紧凑工具面板形态，没有引入卡中卡结构。
+桌面构建验证：TypeScript 检查和 Vite build 均通过。
 
-## concerns
+## 自审
 
-- 无。
+- AI资讯 manifest 精确更新为 `defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8`。
+- `decodeAppState` 只对 AI资讯同步 `minH` 和 `maxW`，保留其他布局字段；顶层 `layout` 与实例 `lastLayout` 均覆盖。
+- JSON 工具布局保持不变，插件隔离检查未发现 health/json/qr 组件被修改。
+- `git diff --check` 通过。
+- 未执行 `git add`、commit、push 或 merge。
 
-## 复审修复更新
+## 顾虑
 
-### 本次新增/修改文件
+环境缺少 npm，因此简报中的 npm 命令无法直接执行；已使用同一仓库依赖和 Node runtime 的直接 Vitest 入口完成等价验证。未执行本地 macOS 安装和启动验收，因为用户限定写入范围且本任务只涉及契约与存储层。
 
-- `apps/desktop/src/plugins/json/JsonToolsPlugin.tsx`
-- `apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx`
-- `apps/desktop/src/app/app.css`
-- `.superpowers/sdd/task-8-report.md`
+## 2026-07-13 复审修复报告
 
-### 修复内容
+本次仅补齐 Task 8 验收记录和证据，未修改代码、其他文档或插件文件，未执行 `git add`、commit、push 或 merge。
 
-1. JSON 输入/输出响应式堆叠
-   - 为 `.plugin-card__body--json` 增加 `container-type: inline-size;`
-   - 保持默认双栏：
+- AI资讯 manifest 为 `defaultW=6/defaultH=5/minW=4/minH=3/maxW=12/maxH=8`。
+- RED：`plugin-contract` 旧 `minH=4/maxW=8` 导致 `1/4` 失败；`storage` 旧约束未同步导致 `1/10` 失败。
+- GREEN：`plugin-contract/storage/workbench-core` 共 `31/31`；桌面端 `12` 文件 `138/138`；Rust lib `30/30`；TypeScript、`cargo fmt`、Vite 和 Tauri release build 均通过。
+- 对真实本地 `app-state.json` 执行 `decodeAppState` 后，顶层 `layout` 与 `lastLayout` 都保留 `x=0,y=4,w=8,h=4,minW=4,maxH=8,locked=false`，并同步 `minH=3,maxW=12`；原文件未因读取被覆盖。
+- 构建包和 `/Applications/花生桌面.app` 二进制 SHA-256 均为 `f185aa38e053178624efdfc8b5ac370f52c7b20f5ada5584ccb65bc29057ce7c`。
+- bundle id：`com.peanutdesktop.desktop`；运行进程：`/Applications/花生桌面.app/Contents/MacOS/personal-work-console`。
+- 插件隔离命令无输出、退出码 `1`，说明 `health/json/qr` 组件文件未修改。
 
-     ```css
-     .json-tools__panes {
-       grid-template-columns: repeat(2, minmax(0, 1fr));
-     }
-     ```
+复审命令与结果：
 
-   - 在窄卡片下切为单列：
+```bash
+/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node node_modules/vitest/vitest.mjs run packages/plugin-contract/src/index.test.ts packages/storage/src/index.test.ts packages/workbench-core/src/index.test.ts
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH ../../node_modules/.bin/tsc --noEmit
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH ../../node_modules/.bin/vitest --run
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib
+cd apps/desktop/src-tauri && cargo fmt -- --check
+cd apps/desktop
+PATH=/tmp/pwc-0005-current-bin:/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH \
+../../node_modules/.bin/tauri build
+cd ../..
+./scripts/install-local-macos.sh
+git diff --name-only | rg '^apps/desktop/src/plugins/(health|json|qr)/'
+git diff --check
+```
 
-     ```css
-     @container (max-width: 560px) {
-       .json-tools__panes {
-         grid-template-columns: minmax(0, 1fr);
-       }
-     }
-     ```
+结果：包级测试共 `31/31`，桌面端 `12` 文件 `138/138`，Rust lib `30/30`，TypeScript、`cargo fmt`、Vite 和 Tauri release build 均通过；安装包与 `/Applications/花生桌面.app` 二进制 SHA-256 均为 `f185aa38e053178624efdfc8b5ac370f52c7b20f5ada5584ccb65bc29057ce7c`；插件隔离命令无输出、退出码为 `1`；`git diff --check` 通过。
 
-   - 该规则以卡片内容区宽度为判断依据，不使用 JS 测窗口宽度，也不影响健康提醒样式。
-
-2. 非法 JSON 错误位置
-   - 将错误提示移动到输入 pane 内部，紧跟 `JSON 输入` 的 `textarea` 下方。
-   - 解析失败时继续保留用户输入和上一份合法输出。
-   - 输出区和 `复制输出` 行为保持不变。
-
-### 复审补测
-
-- 新增 `apps/desktop/src/plugins/json/JsonToolsPlugin.test.tsx`
-  - 断言先产生合法输出，再输入非法 JSON 并点击 `格式化` 后：
-    - 错误提示出现在输入 pane 内；
-    - 错误节点是输入 `textarea` 的紧邻下一个元素；
-    - 上一份合法输出仍保留。
-  - 断言组件渲染了 `JSON 输入` 在前、`JSON 输出` 在后的 panes 容器结构。
-
-### jsdom 布局验证边界
-
-- `jsdom` 不执行真实 container query 布局，因此本次没有用它断言最终像素布局。
-- 为避免“永久双列回退”，本报告直接列出实际样式选择器与规则：
-  - `.plugin-card__body--json { container-type: inline-size; }`
-  - `.json-tools__panes { grid-template-columns: repeat(2, minmax(0, 1fr)); }`
-  - `@container (max-width: 560px) { .json-tools__panes { grid-template-columns: minmax(0, 1fr); } }`
-
-### 更新后的运行命令和结果
-
-1. `npm run test --workspace apps/desktop -- --run src/plugins/json/jsonTools.test.ts`
-   - 结果：通过，`1` 个测试文件，`4` 条测试通过。
-2. `npm run test --workspace apps/desktop -- --run`
-   - 结果：通过，`7` 个测试文件，`55` 条测试通过。
-3. `npm run build --workspace apps/desktop`
-   - 结果：通过，`tsc` 和 `vite build` 均成功完成。
+验收结论：用户于 2026-07-14 确认包含 `h=3/w=12` 尺寸边界在内的 Change 0005 全部验收通过，该剩余项已关闭。

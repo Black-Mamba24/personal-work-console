@@ -48,31 +48,17 @@ function hotPayload(count = 12) {
       summary: `热点摘要 ${index + 1}`,
       permalink: `https://aihot.virxact.com/items/hot-${index + 1}`,
       publishedAt: "2026-07-12T01:00:00.000Z",
-      sourceCount: count - index,
+      score: count - index,
     })),
-  };
-}
-
-function hotPayloadWithInvalidTimestamp() {
-  return {
-    items: [
-      {
-        id: "hot-invalid-date",
-        source: "AIHot",
-        title: "无效时间热点",
-        summary: "热点摘要",
-        permalink: "https://aihot.virxact.com/items/hot-invalid-date",
-        publishedAt: "not-a-date",
-        sourceCount: 1,
-      },
-    ],
+    hasNext: false,
+    nextCursor: null,
   };
 }
 
 function transport(): AiHotTransport {
   return {
-    fetchSelectedItems: vi.fn(async () => dailyPayload()),
-    fetchHotTopics: vi.fn(async () => hotPayload()),
+    fetchSelectedItems: vi.fn(async ({ since }) =>
+      since === "2026-07-10T16:00:00.000Z" ? dailyPayload() : hotPayload()),
   };
 }
 
@@ -91,8 +77,7 @@ describe("AiNewsPlugin", () => {
       await Promise.resolve();
     });
 
-    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
-    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(1);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(2);
   });
 
   it("StrictMode 下首次挂载仍只刷新一次", async () => {
@@ -109,8 +94,7 @@ describe("AiNewsPlugin", () => {
       await Promise.resolve();
     });
 
-    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
-    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(1);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(2);
   });
 
   it("首次挂载立即刷新每日资讯和热点资讯，并加粗每日 score TOP2 标题", async () => {
@@ -125,8 +109,7 @@ describe("AiNewsPlugin", () => {
 
     expect(screen.getByText("正在加载 AI资讯...")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "今日高分" })).toBeInTheDocument();
-    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
-    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(1);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(2);
     expect(screen.getByText("今日高分").closest("strong")).not.toBeNull();
     expect(screen.getByText("昨日第二").closest("strong")).not.toBeNull();
     expect(screen.getByText("今日第三").closest("strong")).toBeNull();
@@ -187,14 +170,13 @@ describe("AiNewsPlugin", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(2);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300_000);
     });
 
-    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(2);
-    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(2);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(4);
   });
 
   it("卸载后停止自动刷新", async () => {
@@ -219,8 +201,7 @@ describe("AiNewsPlugin", () => {
       await vi.advanceTimersByTimeAsync(300_000);
     });
 
-    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
-    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(1);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(2);
   });
 
   it("手动刷新只刷新当前 Tab", async () => {
@@ -237,8 +218,11 @@ describe("AiNewsPlugin", () => {
     await userEvent.click(screen.getByRole("button", { name: "热点资讯" }));
     await userEvent.click(screen.getByRole("button", { name: "刷新AI资讯" }));
 
-    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(1);
-    expect(mockedTransport.fetchHotTopics).toHaveBeenCalledTimes(2);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenCalledTimes(3);
+    expect(mockedTransport.fetchSelectedItems).toHaveBeenNthCalledWith(3, {
+      since: "2026-07-05T16:00:00.000Z",
+      take: 100,
+    });
   });
 
   it("有缓存时刷新失败保留上次结果", async () => {
@@ -246,8 +230,8 @@ describe("AiNewsPlugin", () => {
       fetchSelectedItems: vi
         .fn()
         .mockResolvedValueOnce(dailyPayload())
+        .mockResolvedValueOnce(hotPayload())
         .mockRejectedValueOnce(new Error("network down")),
-      fetchHotTopics: vi.fn(async () => hotPayload()),
     };
 
     render(
@@ -270,12 +254,12 @@ describe("AiNewsPlugin", () => {
       fetchSelectedItems: vi
         .fn()
         .mockResolvedValueOnce(dailyPayload())
+        .mockResolvedValueOnce(hotPayload())
         .mockImplementationOnce(
           () => new Promise((resolve) => {
             resolveDailyRefresh = resolve;
           }),
         ),
-      fetchHotTopics: vi.fn(async () => hotPayload()),
     };
 
     render(
@@ -296,11 +280,8 @@ describe("AiNewsPlugin", () => {
     });
   });
 
-  it("热点资讯的无效时间不阻塞热点渲染", async () => {
-    const mockedTransport: AiHotTransport = {
-      fetchSelectedItems: vi.fn(async () => dailyPayload()),
-      fetchHotTopics: vi.fn(async () => hotPayloadWithInvalidTimestamp()),
-    };
+  it("每日资讯和热点资讯使用同一个分段控件", async () => {
+    const mockedTransport = transport();
 
     render(
       <AiNewsPlugin
@@ -310,14 +291,33 @@ describe("AiNewsPlugin", () => {
     );
 
     await screen.findByRole("link", { name: "今日高分" });
-    await userEvent.click(screen.getByRole("button", { name: "热点资讯" }));
 
-    expect(screen.getByRole("link", { name: "无效时间热点" })).toBeInTheDocument();
-    expect(screen.getByText("AIHot · 1 个来源")).toBeInTheDocument();
-    expect(screen.queryByText("AIHot ·  · 1 个来源")).not.toBeInTheDocument();
+    const segmented = screen.getByRole("group", { name: "AI资讯分类" });
+    expect(segmented).toHaveClass("ai-news__segmented");
+    expect(within(segmented).getByRole("button", { name: "每日资讯" })).toHaveClass(
+      "ai-news__segment--active",
+    );
   });
 
-  it("热点资讯超过 10 条时支持上一页和下一页", async () => {
+  it("刷新操作只显示图标并保留可访问名称", async () => {
+    const mockedTransport = transport();
+
+    render(
+      <AiNewsPlugin
+        now={() => new Date("2026-07-12T02:30:00.000Z")}
+        transport={mockedTransport}
+      />,
+    );
+
+    await screen.findByRole("link", { name: "今日高分" });
+
+    const button = screen.getByRole("button", { name: "刷新AI资讯" });
+    expect(button).toHaveAttribute("title", "刷新AI资讯");
+    expect(button).toHaveTextContent("");
+    expect(button.querySelector("svg")).not.toBeNull();
+  });
+
+  it("热点资讯最多展示 10 条且不显示分页", async () => {
     const mockedTransport = transport();
 
     render(
@@ -332,13 +332,8 @@ describe("AiNewsPlugin", () => {
 
     expect(screen.getByRole("link", { name: "热点 1" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "热点 11" })).not.toBeInTheDocument();
-
-    const pagination = screen.getByRole("navigation", { name: "热点资讯分页" });
-    await userEvent.click(within(pagination).getByRole("button", { name: "下一页" }));
-
-    expect(screen.getByRole("link", { name: "热点 11" })).toBeInTheDocument();
-    expect(within(pagination).getByRole("button", { name: "下一页" })).toBeDisabled();
-    expect(within(pagination).getByRole("button", { name: "上一页" })).toBeEnabled();
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    expect(screen.queryByRole("navigation", { name: "热点资讯分页" })).not.toBeInTheDocument();
   });
 
   it("点击热点资讯标题时调用注入的 openLink 并阻止默认导航", async () => {
@@ -366,10 +361,10 @@ describe("AiNewsPlugin", () => {
 
   it("无缓存失败时显示加载失败", async () => {
     const mockedTransport: AiHotTransport = {
-      fetchSelectedItems: vi.fn(async () => {
-        throw new Error("HTTP 500");
-      }),
-      fetchHotTopics: vi.fn(async () => hotPayload()),
+      fetchSelectedItems: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("HTTP 500"))
+        .mockResolvedValueOnce(hotPayload()),
     };
 
     render(

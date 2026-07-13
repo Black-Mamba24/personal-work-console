@@ -1,16 +1,16 @@
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchDailyNews,
-  fetchHotTopics,
+  fetchHotNews,
   openAiHotUrl,
   tauriAiHotTransport,
-  type AiHotTopic,
   type AiHotTransport,
+  type AiNewsItem,
   type DailyNewsResult,
 } from "./aiHotClient";
 
 const DEFAULT_REFRESH_INTERVAL_MS = 300_000;
-const HOT_PAGE_SIZE = 10;
 const getCurrentTime = () => new Date();
 
 type RemoteState<T> =
@@ -89,8 +89,7 @@ export function AiNewsPlugin({
 }: AiNewsPluginProps) {
   const [activeTab, setActiveTab] = useState<ActiveTab>("daily");
   const [dailyState, setDailyState] = useState<RemoteState<DailyNewsResult>>(initialState);
-  const [hotState, setHotState] = useState<RemoteState<AiHotTopic[]>>(initialState);
-  const [hotPage, setHotPage] = useState(1);
+  const [hotState, setHotState] = useState<RemoteState<AiNewsItem[]>>(initialState);
   const [linkError, setLinkError] = useState<string | null>(null);
   const mountedRef = useRef(false);
   const initialRefreshStartedRef = useRef(false);
@@ -118,9 +117,8 @@ export function AiNewsPlugin({
     hotRequestRef.current = requestId;
     setHotState((current) => toLoadingState(current));
     try {
-      const result = await fetchHotTopics({ transport });
+      const result = await fetchHotNews({ now: now(), transport });
       if (mountedRef.current && requestId === hotRequestRef.current) {
-        setHotPage(1);
         setHotState({ status: "ready", data: result, error: null, refreshing: false });
       }
     } catch (error) {
@@ -128,7 +126,7 @@ export function AiNewsPlugin({
         setHotState((current) => toErrorState(current, error));
       }
     }
-  }, [transport]);
+  }, [now, transport]);
 
   const refreshAll = useCallback(() => {
     void loadDaily();
@@ -168,23 +166,35 @@ export function AiNewsPlugin({
     }
   }, [openLink]);
 
-  const hotItems = hotState.data ?? [];
-  const totalHotPages = Math.max(1, Math.ceil(hotItems.length / HOT_PAGE_SIZE));
-  const visibleHotItems = hotItems.slice((hotPage - 1) * HOT_PAGE_SIZE, hotPage * HOT_PAGE_SIZE);
-
   return (
     <section aria-label="AI资讯" className="ai-news">
       <div className="ai-news__toolbar">
-        <div aria-label="AI资讯分类" className="ai-news__tabs" role="group">
-          <button aria-pressed={activeTab === "daily"} onClick={() => setActiveTab("daily")} type="button">
+        <div aria-label="AI资讯分类" className="ai-news__segmented" role="group">
+          <button
+            aria-pressed={activeTab === "daily"}
+            className={`ai-news__segment${activeTab === "daily" ? " ai-news__segment--active" : ""}`}
+            onClick={() => setActiveTab("daily")}
+            type="button"
+          >
             每日资讯
           </button>
-          <button aria-pressed={activeTab === "hot"} onClick={() => setActiveTab("hot")} type="button">
+          <button
+            aria-pressed={activeTab === "hot"}
+            className={`ai-news__segment${activeTab === "hot" ? " ai-news__segment--active" : ""}`}
+            onClick={() => setActiveTab("hot")}
+            type="button"
+          >
             热点资讯
           </button>
         </div>
-        <button className="ai-news__refresh" onClick={handleManualRefresh} type="button">
-          刷新AI资讯
+        <button
+          aria-label="刷新AI资讯"
+          className="ai-news__refresh"
+          onClick={handleManualRefresh}
+          title="刷新AI资讯"
+          type="button"
+        >
+          <RefreshCw aria-hidden="true" size={16} />
         </button>
       </div>
       {linkError ? <p className="ai-news__state ai-news__state--error">{linkError}</p> : null}
@@ -193,13 +203,9 @@ export function AiNewsPlugin({
         <DailyNewsView onOpenLink={handleOpenLink} state={dailyState} />
       ) : (
         <HotNewsView
-          currentPage={hotPage}
-          items={visibleHotItems}
-          onNext={() => setHotPage((page) => Math.min(totalHotPages, page + 1))}
+          items={hotState.data ?? []}
           onOpenLink={handleOpenLink}
-          onPrevious={() => setHotPage((page) => Math.max(1, page - 1))}
           state={hotState}
-          totalPages={totalHotPages}
         />
       )}
     </section>
@@ -265,21 +271,13 @@ function DailyNewsView({
 }
 
 function HotNewsView({
-  currentPage,
   items,
-  onNext,
   onOpenLink,
-  onPrevious,
   state,
-  totalPages,
 }: {
-  currentPage: number;
-  items: AiHotTopic[];
-  onNext: () => void;
+  items: AiNewsItem[];
   onOpenLink: (url: string) => Promise<void>;
-  onPrevious: () => void;
-  state: RemoteState<AiHotTopic[]>;
-  totalPages: number;
+  state: RemoteState<AiNewsItem[]>;
 }) {
   return (
     <div className="ai-news__content">
@@ -294,7 +292,6 @@ function HotNewsView({
                 <p className="ai-news__meta">
                   {item.source}
                   {publishedAt ? ` · ${publishedAt}` : ""}
-                  {` · ${item.sourceCount} 个来源`}
                 </p>
                 <LinkTitle onOpenLink={onOpenLink} url={item.permalink}>{item.title}</LinkTitle>
                 {item.summary ? <p className="ai-news__summary">{item.summary}</p> : null}
@@ -302,13 +299,6 @@ function HotNewsView({
             );
           })}
         </ul>
-      ) : null}
-      {state.data && state.data.length > HOT_PAGE_SIZE ? (
-        <nav aria-label="热点资讯分页" className="ai-news__pagination">
-          <button disabled={currentPage === 1} onClick={onPrevious} type="button">上一页</button>
-          <span>第 {currentPage} / {totalPages} 页</span>
-          <button disabled={currentPage === totalPages} onClick={onNext} type="button">下一页</button>
-        </nav>
       ) : null}
     </div>
   );

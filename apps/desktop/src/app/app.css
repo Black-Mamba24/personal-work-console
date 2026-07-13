@@ -1179,31 +1179,42 @@ code {
   padding: 12px 12px 10px;
 }
 
-.ai-news__tabs {
+.ai-news__segmented {
   display: inline-flex;
-  gap: 4px;
-}
-
-.ai-news__tabs button,
-.ai-news__refresh,
-.ai-news__pagination button {
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid #d8ddd7;
   border-radius: 8px;
-  background: #ffffff;
-  color: #0f172a;
-  font: inherit;
-  min-height: 32px;
-  padding: 0 10px;
+  background: #f6f7f4;
 }
 
-.ai-news__tabs button[aria-pressed="true"] {
-  background: #0f766e;
-  border-color: #0f766e;
-  color: #ffffff;
+.ai-news__segment {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #69706b;
+  font: inherit;
+}
+
+.ai-news__segment--active {
+  background: #ffffff;
+  color: #232725;
+  box-shadow: 0 1px 2px rgba(35, 39, 37, 0.08);
 }
 
 .ai-news__refresh {
-  white-space: nowrap;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  color: #0f172a;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
 }
 
 .ai-news__content {
@@ -1263,16 +1274,4 @@ code {
 
 .ai-news__state--error {
   color: #b42318;
-}
-
-.ai-news__pagination {
-  align-items: center;
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.ai-news__pagination span {
-  color: #475569;
-  font-size: 0.78rem;
 }

@@ -3,8 +3,8 @@
 ## 1. 文档状态
 
 - Change ID：`0005-ai-news-plugin-and-readme-refresh`
-- 状态：已批准；已完成实施验收
-- 日期：2026-07-12
+- 状态：已批准；2026-07-14 实施完成并通过用户验收
+- 日期：2026-07-13
 - 产品参考：[Change 0005 增量产品需求](../../prd/iteration-prd.md)
 
 本文档是 Change 0005 已批准的技术规格；本文件是本 change 的唯一代码实施指导文档。
@@ -24,11 +24,12 @@
 
 - 重写根 `README.md`，覆盖当前本地启动、测试、构建、目录结构和插件功能。
 - 新增内置插件 `AI资讯`。
-- 在插件内提供 `每日资讯` 与 `热点资讯` 两个 Tab。
+- 在插件内通过一体式分段控件切换 `每日资讯` 与 `热点资讯`。
 - 只在插件已添加到工作台时请求 AIHot API。
 - 支持启动刷新、添加后刷新、5 分钟自动刷新和手动刷新。
 - 只做运行期内存缓存，不持久化 AIHot 数据。
 - 对加载、刷新失败、空结果和字段异常提供可见状态。
+- 允许 AI资讯卡片缩小到 3 个网格行，并扩展到 12 列全宽，同时保留已有卡片的当前尺寸和位置。
 
 ### 3.2 成功标准
 
@@ -37,16 +38,18 @@
 - 插件未添加时没有 AIHot 请求和 5 分钟计时器。
 - 插件已添加时，启动或添加后立即刷新每日资讯和热点资讯，并每 5 分钟刷新这两组数据。
 - 每日资讯按北京时间今天/昨天分组，并把 `score` TOP2 标题加粗。
-- 热点资讯读取 `/hot-topics`，超过 10 条时只做本地分页。
+- 热点资讯读取最近 7 个北京时间自然日的完整精选资讯分页，按 `score` 倒序展示前 10 条。
+- `每日资讯` 与 `热点资讯` 使用和二维码插件“生成/解码”一致的一体式分段控件；手动刷新使用刷新图标并保留可访问名称。
+- AI资讯布局约束为 `minH=3`、`maxW=12`；已有布局只更新这两个约束，不自动改变 `w`、`h`、`x`、`y` 或锁定状态。
 - 请求失败或返回异常时，工作台不崩溃。
 - 实现不修改健康提醒、JSON 工具、二维码生成器的组件逻辑。
 
 ## 4. 非目标
 
 - 不新增前端运行时依赖、状态管理库、数据库或 RSS 解析器。
-- 不新增通用 HTTP 代理、通用请求客户端封装或通用外链打开能力；AIHot 因 `User-Agent` 与 CORS 限制，允许在 Tauri 侧增加仅覆盖两个 AIHot 公开端点的最小 HTTP 命令，并只为该命令补充必要 Rust HTTP 客户端依赖；标题跳转只允许通过受 AIHot host 白名单限制的打开命令。
+- 不新增通用 HTTP 代理、通用请求客户端封装或通用外链打开能力；AIHot 因 `User-Agent` 与 CORS 限制，只允许在 Tauri 侧保留覆盖 selected items 的最小 HTTP 命令，并只为该命令补充必要 Rust HTTP 客户端依赖；标题跳转只允许通过受 AIHot host 白名单限制的打开命令。
 - 不新增账号、云同步、AI API Key、大模型调用、插件市场或远程插件包。
-- 不持久化 AIHot 数据，不设计离线缓存、历史归档或数据迁移。
+- 不持久化或迁移 AIHot 资讯内容，不设计离线缓存或历史归档；第 6.4 节仅允许兼容已有 AI资讯卡片的布局约束元数据。
 - 不在应用退出后刷新资讯，不引入系统级后台任务。
 - 不修改健康提醒、JSON 工具、二维码生成器组件。
 - 不改变已有插件的配置结构、持久化语义或插件库状态模型。
@@ -57,12 +60,13 @@
 保持现有分层：
 
 - `@pwc/plugin-contract`：登记新的内置插件 ID、manifest 和布局约束。
+- `@pwc/storage`：读取已有本地状态时，只兼容 AI资讯卡片更新后的最小高度和最大宽度约束。
 - `@pwc/workbench-core`：如现有新增插件逻辑已基于 manifest 工作，则不为 `AI资讯` 增加特殊分支。
 - `apps/desktop`：新增 AI资讯 React 插件组件、AIHot 请求函数、运行期缓存和刷新计时器。
-- `apps/desktop/src-tauri`：新增两个固定 AIHot 请求命令，负责设置 `User-Agent` 并绕开前端跨源限制；新增一个受 AIHot host 白名单限制的外链打开命令；不得扩展成通用 HTTP 代理或通用外链打开器。
+- `apps/desktop/src-tauri`：保留一个固定 AIHot selected items 请求命令，支持可选 opaque cursor，负责设置 `User-Agent` 并绕开前端跨源限制；保留一个受 AIHot host 白名单限制的外链打开命令；不得扩展成通用 HTTP 代理或通用外链打开器。
 - 根 `README.md`：只更新开发文档，不作为运行时依赖。
 
-本次不引入新的跨层抽象。AIHot 解码、分组、分页和高亮逻辑放在 `apps/desktop/src/plugins/ai-news/` 内部，保持与插件 UI 接近；只有两个固定端点的网络传输放到 Tauri 命令层；只有插件注册所需的 ID 和 manifest 进入 `plugin-contract`。
+本次不引入新的跨层抽象。AIHot 解码、分组、游标读取、排序和高亮逻辑放在 `apps/desktop/src/plugins/ai-news/` 内部，保持与插件 UI 接近；只有 selected items 固定端点的网络传输放到 Tauri 命令层；只有插件注册所需的 ID 和 manifest 进入 `plugin-contract`。
 
 ## 6. 插件协议与注册
 
@@ -84,11 +88,29 @@
 - `kind`: `builtin`
 - `permissions`: `[]`
 
-布局尺寸在实施时根据现有卡片密度选择一个保守默认值；建议不小于 JSON 工具的默认高度，以容纳列表和 Tab。不得为网络请求添加新的插件权限字段，除非现有平台协议已经把网络访问显式建模为权限。
+布局尺寸固定为：
+
+```ts
+{ defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 }
+```
+
+工作台共 12 列，因此 `maxW=12` 允许卡片扩展到全宽。工作台只支持整数网格行；`minH` 从 4 降到 3 后，实际最小像素高度约从 432px 降到 320px，约减少 26%，不为精确实现 30% 修改全局网格粒度或行高。不得为网络请求添加新的插件权限字段，除非现有平台协议已经把网络访问显式建模为权限。
 
 ### 6.3 工作台渲染
 
 `WorkbenchPage` 或现有插件渲染入口增加 `ai-news` 分支，渲染 `AiNewsPlugin`。该分支只能连接新插件，不得改动健康提醒、JSON 工具、二维码生成器分支的行为。
+
+### 6.4 已有布局约束兼容
+
+本地状态同时在顶层 `layout` 和插件实例 `lastLayout` 中保存尺寸约束。只修改 manifest 会导致已存在的 AI资讯卡片继续使用旧的 `minH=4`、`maxW=8`，因此 `@pwc/storage` 在解码已有状态时必须：
+
+- 通过插件实例确认 `instanceId` 对应的 `pluginId` 是 `ai-news`。
+- 对顶层可见布局和该实例的 `lastLayout`，只把 `minH` 更新为 3、`maxW` 更新为 12。
+- 保留 `w`、`h`、`x`、`y`、`locked`、`minW` 和 `maxH` 原值。
+- 不修改其他插件的布局或约束。
+- 不要求仅因本次兼容立即写回状态文件；后续正常布局保存会自然持久化新约束，未保存前每次读取仍会得到正确边界。
+
+新添加的 AI资讯卡片直接使用 manifest 中的新约束，不需要额外分支。
 
 ## 7. AIHot API
 
@@ -102,10 +124,9 @@ pwc-ai-news/0.1 (+https://aihot.virxact.com/)
 
 不得伪装成浏览器 UA，也不得让前端使用浏览器 `fetch` 直连 AIHot。原因是浏览器/WebView 不能可靠设置 `User-Agent`，且 AIHot API 响应不提供前端跨源调用所需的 CORS 许可。
 
-Tauri 网络获取命令只允许覆盖本插件需要的两个固定 API 接口：
+Tauri 网络获取命令只允许覆盖本插件需要的 selected items 固定 API 接口：
 
-- `fetch_aihot_selected_items(since: String, take: u16) -> Result<String, String>`
-- `fetch_aihot_hot_topics() -> Result<String, String>`
+- `fetch_aihot_selected_items(since: String, take: u16, cursor: Option<String>) -> Result<String, String>`
 
 前端 `aiHotClient` 负责调用上述命令、解析 JSON 并解码为本地模型。
 
@@ -130,15 +151,25 @@ GET https://aihot.virxact.com/api/public/items?mode=selected&since=<since>&take=
 
 ### 7.3 热点资讯请求
 
-热点资讯使用：
+2026-07-13 实测：
 
 ```text
 GET https://aihot.virxact.com/api/public/hot-topics
 ```
 
-- 响应只使用 `items` 数组。
-- 保持 API 返回顺序。
-- 不传 `take` 或 `cursor`，因为该端点当前不提供服务端分页语义。
+- 返回 `count: 0` 和空 `items`，因此热点资讯不再依赖该端点。
+- 热点资讯改用 selected items：
+
+```text
+GET https://aihot.virxact.com/api/public/items?mode=selected&since=<since>&take=100&cursor=<optional>
+```
+
+- `<since>` 为北京时间今天及之前 6 个自然日中最早一天 00:00 换算出的 UTC ISO 字符串。
+- 从首屏开始串行请求；当 `hasNext=true` 时，把 `nextCursor` 原样传给下一页，直到 `hasNext=false`。
+- 每页响应的 `hasNext` 必须存在且严格为布尔值；字段缺失或类型错误时视为响应失败，不能把异常值当成 `false` 后返回不完整排名。
+- `hasNext=true` 但 `nextCursor` 缺失或为空时，视为响应失败，不能返回不完整排名。
+- 同一次刷新中再次收到已使用过的 `nextCursor` 时，视为响应失败，避免无限翻页。
+- 读取全部页面后，只保留有限数字 `score`，按 `score` 倒序稳定排序并取前 10 条；并列时保持 API 原有相对顺序。
 
 ### 7.4 字段解码
 
@@ -156,21 +187,7 @@ type AiNewsItem = {
 };
 ```
 
-热点条目使用：
-
-```ts
-type AiHotTopic = {
-  id: string;
-  source: string;
-  title: string;
-  summary: string | null;
-  permalink: string;
-  publishedAt: string | null;
-  sourceCount: number;
-};
-```
-
-如果远程条目缺少标题、出处或站内链接，该条目应被跳过，并保留其他合法条目。若响应整体没有可用 `items` 数组，则视为请求失败。
+每日与热点条目共用 `AiNewsItem`。如果远程条目缺少标题、出处、合法发布时间或站内链接，该条目应被跳过，并保留其他合法条目。若响应整体没有可用 `items` 数组，则视为请求失败。
 
 ## 8. 日期、排序与高亮
 
@@ -193,6 +210,14 @@ type AiHotTopic = {
 - 只有这 2 条的标题加粗。
 - 并列时保持当前列表中的相对顺序，不增加额外排序规则。
 - 没有有效 `score` 时，不加粗任何标题。
+
+### 8.4 热点 `score` TOP10
+
+- 时间窗口固定为北京时间今天和之前 6 个自然日，共 7 个自然日。
+- selected items 接口按发布时间倒序，不是按 `score` 排序，因此必须读完窗口内全部 cursor 页面后再排名。
+- 只允许有限数字 `score` 参与排名。
+- 按 `score` 从高到低取前 10 条；并列时保持接口原有相对顺序。
+- 有效条目不足 10 条时展示实际数量；没有有效条目时展示空状态。
 
 ## 9. 刷新与内存缓存
 
@@ -225,7 +250,7 @@ type RemoteState<T> =
 
 ### 9.3 自动刷新范围
 
-启动刷新、添加后刷新和 5 分钟自动刷新必须同时刷新每日资讯和热点资讯。每轮自动刷新最多 2 个 API 请求，明显低于 60 req/min/IP 限制。
+启动刷新、添加后刷新和 5 分钟自动刷新必须同时刷新每日资讯和热点资讯。热点刷新按 cursor 串行读取完整窗口，禁止并行翻页；5 分钟刷新间隔必须保持不变，使请求节奏显著低于 60 req/min/IP 限制。
 
 手动刷新只刷新当前 Tab，避免用户在一个 Tab 内反复操作时产生不必要请求。
 
@@ -239,16 +264,18 @@ type RemoteState<T> =
 
 插件内容包含：
 
-- 顶部工具行：两个 Tab 和刷新按钮。
+- 顶部工具行：一个包含两个选项的分段控件和刷新图标按钮。
 - 列表区域：展示当前 Tab 的数据。
-- 状态区域：加载、错误、空状态和分页。
+- 状态区域：加载、错误和空状态。
 
 Tab 文案固定为：
 
 - `每日资讯`
 - `热点资讯`
 
-刷新按钮使用文字或现有图标体系均可，但必须有可访问名称。
+两个选项必须位于同一个一体式分段控件中，视觉与二维码插件的“生成/解码”控件一致，并通过 `aria-pressed` 表达当前项。
+
+刷新按钮只显示 lucide `RefreshCw` 图标，同时设置 `aria-label="刷新AI资讯"` 和同名 `title`。
 
 ### 10.2 每日资讯展示
 
@@ -268,19 +295,14 @@ Tab 文案固定为：
 - `source`
 - `title`
 - `summary`，仅 API 返回时展示
-- 北京时间，仅 `publishedAt` 存在时展示
-- `sourceCount`
+- 北京时间
 
 标题是链接，打开 AIHot `permalink`。桌面端通过受白名单限制的 `open_aihot_url` 打开该链接；打开失败时显示简短错误状态。
 
-### 10.4 热点分页
+### 10.4 热点数量
 
-- 每页 10 条。
-- 条目总数不超过 10 时不显示分页控件。
-- 超过 10 条时显示上一页、下一页和当前页信息。
-- 第一页禁用上一页。
-- 最后一页禁用下一页。
-- 刷新成功后页码回到第 1 页。
+- 热点计算结果固定最多 10 条。
+- 不显示上一页、下一页或页码。
 
 ### 10.5 状态文案
 
@@ -331,6 +353,8 @@ Tab 文案固定为：
 
 - `packages/plugin-contract/src/index.ts`
 - `packages/plugin-contract/src/index.test.ts`
+- `packages/storage/src/index.ts`
+- `packages/storage/src/index.test.ts`
 - `apps/desktop/src/workbench/WorkbenchPage.tsx`
 - `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
 
@@ -361,15 +385,19 @@ Tab 文案固定为：
 ### 13.1 单元测试
 
 - AIHot client：
-  - 通过 Tauri 传输层调用两个固定端点。
+  - 通过 Tauri 传输层调用 selected items 固定端点。
   - 每日资讯响应解码成功。
-  - 热点响应解码成功。
+  - 热点按 cursor 读取到 `hasNext=false`，按 `score` 倒序只返回前 10 条。
+  - `hasNext` 缺失或不是布尔值时返回失败。
+  - `hasNext=true` 但缺少 `nextCursor` 时返回失败。
+  - 重复 `nextCursor` 时返回失败，不继续请求。
   - 缺少 `items` 时返回失败。
   - 缺少必要字段的单条数据被跳过。
   - 非 2xx 响应返回失败。
 - Tauri 命令：
   - 构造请求时带正确 `User-Agent`。
-  - 网络获取只暴露 `selected items` 和 `hot topics` 两个固定命令。
+  - selected items 命令原样透传可选 cursor。
+  - 不再注册当前返回空数据的 `hot topics` 命令。
   - 外链打开只暴露 `open_aihot_url`，并拒绝非 `https://aihot.virxact.com/` host。
 - 日期与高亮：
   - 北京时间今天/昨天分组正确。
@@ -379,7 +407,13 @@ Tab 文案固定为：
   - 初次挂载显示加载态并请求每日资讯和热点资讯。
   - 点击刷新触发请求。
   - 有缓存时失败显示 stale 状态。
-  - 热点超过 10 条显示分页，并支持上一页/下一页。
+  - 每日/热点使用一个分段控件切换。
+  - 刷新按钮只显示图标并保留可访问名称。
+  - 热点最多展示 10 条且不显示分页。
+- 插件协议与状态读取：
+  - AI资讯 manifest 使用 `minH=3`、`maxW=12`，其余布局值不变。
+  - 读取旧 AI资讯布局时，只同步顶层布局和 `lastLayout` 的 `minH/maxW`，保留当前尺寸、位置与锁定状态。
+  - 同一状态中的其他插件布局逐字段保持不变。
 
 ### 13.2 集成与回归
 
@@ -392,7 +426,7 @@ Tab 文案固定为：
 
 - 功能校验时，可以访问 `https://aihot.virxact.com/` 页面，抽样核对页面上展示的资讯与 API 返回数据一致。
 - 每日资讯至少抽样核对 2 条，核对出处、标题、发布时间和 AIHot 站内链接。
-- 热点资讯至少抽样核对 1 条，核对标题、热度来源数和 AIHot 站内链接。
+- 热点资讯核对最近 7 天 selected items 全量分页的 `score` 排名，至少抽样核对 1 条标题、分数、发布时间和 AIHot 站内链接。
 - 页面核对只作为人工或端到端验收手段，不成为运行时代码依赖；应用仍只通过公开 API 获取数据。
 
 ### 13.4 命令验证
@@ -410,7 +444,13 @@ npm run build
 
 - 是否把 AIHot 数据写入了本地状态？如果是，违反范围。
 - 是否改动了健康提醒、JSON 工具、二维码生成器组件逻辑？如果是，违反用户明确约束。
-- 是否把 `/hot-topics` 写成服务端分页？如果是，违反接口事实。
+- 是否仍依赖当前返回空结果的 `/hot-topics`？如果是，违反已确认的数据事实。
+- 是否只读取 selected items 首 100 条就计算热点？如果是，会遗漏后续 cursor 页面中的高分条目。
+- 是否把缺失或非法类型的 `hasNext` 当成 `false`？如果是，会静默返回不完整热点排名。
+- 是否保留了热点上一页/下一页？如果是，违反固定 Top10 结果。
+- 是否只更新 manifest 而遗漏已有本地布局中的旧约束？如果是，当前验收卡片仍无法调整到新边界。
+- 是否自动修改已有 AI资讯卡片的当前宽高、位置或锁定状态？如果是，违反已批准的“只放开调整范围”。
+- 是否修改全局网格或其他插件约束来实现尺寸变化？如果是，扩大了范围并违反插件隔离要求。
 - 是否用设备本地时区替代 `Asia/Shanghai`？如果是，违反产品口径。
 - 是否用 `url` 作为默认跳转而不是 `permalink`？如果是，违反产品口径。
 - 是否把应用退出后刷新当成需求？如果是，违反已确认边界。
