@@ -1,18 +1,34 @@
 import { invoke } from "@tauri-apps/api/core";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { readImage, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   isPermissionGranted,
   requestPermission,
-  sendNotification,
 } from "@tauri-apps/plugin-notification";
-import { decodeAppState, type AppState } from "@pwc/storage";
-
-export type NotificationPayload = {
-  title: string;
-  body: string;
-};
+import { decodeAppState, type AppState, type HealthReminderRule } from "@pwc/storage";
 
 export type NotificationPermissionStatus = "granted" | "denied" | "prompt";
+
+export type HealthReminderRuntimeSnapshot = {
+  version: number;
+  rules: HealthReminderRule[];
+  notificationsSentDelta: number;
+  notificationFailuresDelta: number;
+  foregroundAlerts: HealthReminderForegroundAlert[];
+  runtimeError: string | null;
+};
+
+export type ClipboardImageData = {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+};
+
+export type HealthReminderForegroundAlert = {
+  ruleId: string;
+  title: string;
+  message: string;
+  triggeredAt: string;
+};
 
 export function resolveNotificationPermissionStatus(
   granted: boolean,
@@ -35,7 +51,11 @@ export interface PlatformBridge {
   getDataFilePath(): Promise<string>;
   getNotificationPermissionStatus(): Promise<NotificationPermissionStatus>;
   requestNotificationPermission(): Promise<NotificationPermissionStatus>;
-  sendDesktopNotification(payload: NotificationPayload): Promise<void>;
+  syncHealthReminderRules(version: number, rules: HealthReminderRule[]): Promise<void>;
+  takeHealthReminderRuntimeSnapshot(): Promise<HealthReminderRuntimeSnapshot>;
+  clearHealthReminderRuntimeError(): Promise<void>;
+  readClipboardImage(): Promise<ClipboardImageData | null>;
+  syncHealthReminderWindowState(foregroundVisible: boolean): Promise<void>;
   writeClipboard(text: string): Promise<void>;
 }
 
@@ -65,17 +85,29 @@ export function createTauriPlatformBridge(): PlatformBridge {
       const permission = await requestPermission();
       return resolveNotificationPermissionStatus(permission === "granted", permission);
     },
-    async sendDesktopNotification(payload) {
-      const permissionStatus = resolveNotificationPermissionStatus(
-        await isPermissionGranted(),
-        getWindowNotificationPermission(),
-      );
-
-      if (permissionStatus !== "granted") {
-        throw new Error("Desktop notification permission is not granted.");
+    async syncHealthReminderRules(version, rules) {
+      await invoke("sync_health_reminder_rules", {
+        version,
+        rulesJson: JSON.stringify(rules),
+      });
+    },
+    async takeHealthReminderRuntimeSnapshot() {
+      return invoke<HealthReminderRuntimeSnapshot>("take_health_reminder_runtime_snapshot");
+    },
+    async clearHealthReminderRuntimeError() {
+      await invoke("clear_health_reminder_runtime_error");
+    },
+    async readClipboardImage() {
+      try {
+        const image = await readImage();
+        const [rgba, size] = await Promise.all([image.rgba(), image.size()]);
+        return { rgba, width: size.width, height: size.height };
+      } catch {
+        return null;
       }
-
-      sendNotification({ title: payload.title, body: payload.body });
+    },
+    async syncHealthReminderWindowState(foregroundVisible) {
+      await invoke("sync_health_reminder_window_state", { foregroundVisible });
     },
     async writeClipboard(text) {
       await writeText(text);

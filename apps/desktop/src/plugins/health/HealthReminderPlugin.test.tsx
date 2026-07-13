@@ -12,7 +12,18 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
     getDataFilePath: vi.fn(async () => "/tmp/personal-work-console/app-state.json"),
     getNotificationPermissionStatus: vi.fn(async () => "granted" as const),
     requestNotificationPermission: vi.fn(async () => "granted" as const),
-    sendDesktopNotification: vi.fn(async () => undefined),
+    syncHealthReminderRules: vi.fn(async () => undefined),
+    takeHealthReminderRuntimeSnapshot: vi.fn(async () => ({
+      version: 0,
+      rules: [],
+      notificationsSentDelta: 0,
+      notificationFailuresDelta: 0,
+      foregroundAlerts: [],
+      runtimeError: null,
+    })),
+    clearHealthReminderRuntimeError: vi.fn(async () => undefined),
+    readClipboardImage: vi.fn(async () => null),
+    syncHealthReminderWindowState: vi.fn(async () => undefined),
     writeClipboard: vi.fn(async () => undefined),
     ...overrides,
   };
@@ -121,8 +132,45 @@ describe("HealthReminderPlugin", () => {
     );
 
     expect(document.querySelectorAll(".health-reminder__section")).toHaveLength(1);
-    expect(document.querySelectorAll(".health-reminder__overview")).toHaveLength(1);
+    expect(document.querySelectorAll(".health-reminder__toolbar")).toHaveLength(1);
     expect(document.querySelectorAll(".health-reminder__rule")).toHaveLength(1);
+  });
+
+  it("使用顶部摘要和两行规则且不显示提醒规则标题", async () => {
+    render(
+      <HealthReminderPlugin
+        onRulesChange={vi.fn()}
+        platform={bridge()}
+        rules={[intervalRule()]}
+      />,
+    );
+
+    expect(await screen.findByText(/1 条已启用/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "提醒规则" })).not.toBeInTheDocument();
+
+    const editButton = screen.getByRole("button", { name: "编辑 站起来" });
+    const deleteButton = screen.getByRole("button", { name: "删除 站起来" });
+    const footer = editButton.closest(".health-reminder__rule-footer");
+
+    expect(footer).not.toBeNull();
+    expect(footer).toHaveTextContent("下次触发：");
+    expect(footer).toContainElement(deleteButton);
+  });
+
+  it("删除规则立即生效且不出现二次确认", async () => {
+    const onRulesChange = vi.fn();
+    render(
+      <HealthReminderPlugin
+        onRulesChange={onRulesChange}
+        platform={bridge()}
+        rules={[intervalRule()]}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "删除 站起来" }));
+
+    expect(onRulesChange).toHaveBeenCalledWith([]);
+    expect(screen.queryByText("确认删除")).not.toBeInTheDocument();
   });
 
   it("可以创建固定时间提醒", async () => {
@@ -171,7 +219,7 @@ describe("HealthReminderPlugin", () => {
 
     expect(await screen.findByText("通知权限不可用")).toBeInTheDocument();
     expect(
-      screen.getByText("请在系统设置 > 通知中允许 Personal Work Console 发送通知。"),
+      screen.getByText("请在系统设置 > 通知中允许花生桌面发送通知。"),
     ).toBeInTheDocument();
   });
 
@@ -195,6 +243,21 @@ describe("HealthReminderPlugin", () => {
     await waitFor(() => expect(screen.queryByText("通知权限尚未开启")).not.toBeInTheDocument());
   });
 
+  it("重新读取到已授权状态时通知上层清除运行时错误", async () => {
+    const onNotificationPermissionGranted = vi.fn();
+    render(
+      <HealthReminderPlugin
+        notificationRuntimeError="旧的通知错误"
+        onNotificationPermissionGranted={onNotificationPermissionGranted}
+        onRulesChange={vi.fn()}
+        platform={bridge()}
+        rules={[]}
+      />,
+    );
+
+    await waitFor(() => expect(onNotificationPermissionGranted).toHaveBeenCalledTimes(1));
+  });
+
   it("请求通知权限失败时不静默失败", async () => {
     render(
       <HealthReminderPlugin
@@ -212,5 +275,36 @@ describe("HealthReminderPlugin", () => {
     await userEvent.click(await screen.findByRole("button", { name: "开启通知" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("无法请求通知权限");
+  });
+
+  it("权限查询失败时显示可见错误", async () => {
+    render(
+      <HealthReminderPlugin
+        onRulesChange={vi.fn()}
+        platform={bridge({
+          getNotificationPermissionStatus: vi.fn(async () => {
+            throw new Error("query failed");
+          }),
+        })}
+        rules={[]}
+      />,
+    );
+
+    expect(await screen.findByText("无法读取通知权限，请重试")).toBeInTheDocument();
+  });
+
+  it("权限正常但通知发送失败时显示运行时错误", async () => {
+    render(
+      <HealthReminderPlugin
+        notificationRuntimeError="提醒已到期，但通知发送失败，请检查系统通知权限"
+        onRulesChange={vi.fn()}
+        platform={bridge()}
+        rules={[intervalRule()]}
+      />,
+    );
+
+    expect(
+      await screen.findByText("提醒已到期，但通知发送失败，请检查系统通知权限"),
+    ).toBeInTheDocument();
   });
 });

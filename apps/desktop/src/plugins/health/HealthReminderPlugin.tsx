@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { HealthReminderRule } from "@pwc/storage";
+import { Pencil, Trash2 } from "lucide-react";
 import type { NotificationPermissionStatus, PlatformBridge } from "../../app/platform";
 import {
   DEFAULT_HEALTH_REMINDER_INSTANCE_ID,
@@ -14,6 +15,8 @@ type HealthReminderPluginProps = {
   rules: HealthReminderRule[];
   onRulesChange: (rules: HealthReminderRule[]) => void;
   platform: PlatformBridge;
+  notificationRuntimeError?: string | null;
+  onNotificationPermissionGranted?: () => void;
 };
 
 type RuleDraft = {
@@ -99,13 +102,13 @@ function resolvePermissionText(status: NotificationPermissionStatus | null): {
   if (status === "denied") {
     return {
       title: "通知权限不可用",
-      description: "请在系统设置 > 通知中允许 Personal Work Console 发送通知。",
+      description: "请在系统设置 > 通知中允许花生桌面发送通知。",
     };
   }
 
   return {
     title: "通知权限尚未开启",
-    description: "请在系统设置 > 通知中允许 Personal Work Console 发送通知。",
+    description: "请在系统设置 > 通知中允许花生桌面发送通知。",
   };
 }
 
@@ -113,23 +116,39 @@ export function HealthReminderPlugin({
   rules,
   onRulesChange,
   platform,
+  notificationRuntimeError = null,
+  onNotificationPermissionGranted,
 }: HealthReminderPluginProps) {
   const [editorState, setEditorState] = useState<EditorState | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
-  const [pendingDeleteRuleId, setPendingDeleteRuleId] = useState<string | null>(null);
   const [notificationPermissionStatus, setNotificationPermissionStatus] =
     useState<NotificationPermissionStatus | null>(null);
+  const [permissionLoadError, setPermissionLoadError] = useState(false);
   const [permissionRequestError, setPermissionRequestError] = useState<string | null>(null);
+  const onNotificationPermissionGrantedRef = useRef(onNotificationPermissionGranted);
+
+  useEffect(() => {
+    onNotificationPermissionGrantedRef.current = onNotificationPermissionGranted;
+  }, [onNotificationPermissionGranted]);
 
   useEffect(() => {
     let disposed = false;
 
-    void (async () => {
-      const status = await platform.getNotificationPermissionStatus();
-      if (!disposed) {
-        setNotificationPermissionStatus(status);
-      }
-    })();
+    void platform.getNotificationPermissionStatus()
+      .then((status) => {
+        if (!disposed) {
+          setNotificationPermissionStatus(status);
+          setPermissionLoadError(false);
+          if (status === "granted") {
+            onNotificationPermissionGrantedRef.current?.();
+          }
+        }
+      })
+      .catch(() => {
+        if (!disposed) {
+          setPermissionLoadError(true);
+        }
+      });
 
     return () => {
       disposed = true;
@@ -156,7 +175,6 @@ export function HealthReminderPlugin({
       draft: createEmptyDraft(),
     });
     setEditorError(null);
-    setPendingDeleteRuleId(null);
   }
 
   function openEditEditor(rule: HealthReminderRule) {
@@ -166,7 +184,6 @@ export function HealthReminderPlugin({
       draft: toRuleDraft(rule),
     });
     setEditorError(null);
-    setPendingDeleteRuleId(null);
   }
 
   function closeEditor() {
@@ -323,7 +340,6 @@ export function HealthReminderPlugin({
 
   function handleDeleteRule(ruleId: string) {
     onRulesChange(rules.filter((rule) => rule.id !== ruleId));
-    setPendingDeleteRuleId(null);
     setEditorState((current) => (current?.ruleId === ruleId ? null : current));
     setEditorError(null);
   }
@@ -331,7 +347,12 @@ export function HealthReminderPlugin({
   async function handleRequestNotificationPermission() {
     setPermissionRequestError(null);
     try {
-      setNotificationPermissionStatus(await platform.requestNotificationPermission());
+      const status = await platform.requestNotificationPermission();
+      setNotificationPermissionStatus(status);
+      setPermissionLoadError(false);
+      if (status === "granted") {
+        onNotificationPermissionGrantedRef.current?.();
+      }
     } catch {
       setPermissionRequestError("无法请求通知权限，请在系统设置中开启。");
     }
@@ -339,18 +360,22 @@ export function HealthReminderPlugin({
 
   return (
     <div className="health-reminder">
-      <div className="health-reminder__overview">
-        <div>
-          <p className="health-reminder__label">已启用提醒</p>
-          <strong>{enabledCount} 条</strong>
-        </div>
-        <div>
-          <p className="health-reminder__label">下一条提醒</p>
-          <strong>{nextRule ? `${nextRule.title} · ${formatNextTriggerAt(nextRule.nextTriggerAt)}` : "暂无"}</strong>
-        </div>
+      <div className="health-reminder__toolbar">
+        <span>
+          {enabledCount} 条已启用 · {nextRule
+            ? `下一条 ${formatNextTriggerAt(nextRule.nextTriggerAt)}`
+            : "暂无下一条"}
+        </span>
+        <button className="secondary-button" onClick={openCreateEditor} type="button">
+          新增提醒
+        </button>
       </div>
 
-      {permissionMessage ? (
+      {permissionLoadError ? (
+        <div className="health-reminder__permission" role="alert">
+          <strong>无法读取通知权限，请重试</strong>
+        </div>
+      ) : permissionMessage ? (
         <div className="health-reminder__permission" role="status">
           <strong>{permissionMessage.title}</strong>
           <p>{permissionMessage.description}</p>
@@ -365,16 +390,13 @@ export function HealthReminderPlugin({
           ) : null}
           {permissionRequestError ? <p role="alert">{permissionRequestError}</p> : null}
         </div>
+      ) : notificationRuntimeError ? (
+        <div className="health-reminder__permission" role="alert">
+          <strong>{notificationRuntimeError}</strong>
+        </div>
       ) : null}
 
       <section className="health-reminder__section" aria-label="提醒规则">
-        <div className="health-reminder__section-header">
-          <h3>提醒规则</h3>
-          <button className="secondary-button" onClick={openCreateEditor} type="button">
-            新增提醒
-          </button>
-        </div>
-
         {editorState ? (
           <div
             aria-label="提醒编辑面板"
@@ -496,40 +518,28 @@ export function HealthReminderPlugin({
                   </div>
                 </div>
 
-                <div className="health-reminder__rule-meta">
+                <div className="health-reminder__rule-footer">
                   <span>下次触发：{formatNextTriggerAt(rule.nextTriggerAt)}</span>
-                </div>
-
-                <div className="health-reminder__rule-actions">
-                  <button className="secondary-button" onClick={() => openEditEditor(rule)} type="button">
-                    编辑
-                  </button>
-                  {pendingDeleteRuleId === rule.id ? (
-                    <>
-                      <button
-                        className="secondary-button"
-                        onClick={() => handleDeleteRule(rule.id)}
-                        type="button"
-                      >
-                        确认删除
-                      </button>
-                      <button
-                        className="ghost-button"
-                        onClick={() => setPendingDeleteRuleId(null)}
-                        type="button"
-                      >
-                        保留
-                      </button>
-                    </>
-                  ) : (
+                  <div className="health-reminder__rule-actions">
                     <button
-                      className="ghost-button"
-                      onClick={() => setPendingDeleteRuleId(rule.id)}
+                      aria-label={`编辑 ${rule.title}`}
+                      className="icon-button"
+                      onClick={() => openEditEditor(rule)}
+                      title="编辑"
                       type="button"
                     >
-                      删除
+                      <Pencil aria-hidden="true" size={15} />
                     </button>
-                  )}
+                    <button
+                      aria-label={`删除 ${rule.title}`}
+                      className="icon-button"
+                      onClick={() => handleDeleteRule(rule.id)}
+                      title="删除"
+                      type="button"
+                    >
+                      <Trash2 aria-hidden="true" size={15} />
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
