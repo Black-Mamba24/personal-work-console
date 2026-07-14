@@ -145,7 +145,8 @@ push_main() {
 
 cleanup_local_feature() {
   log_stage "cleanup_local_feature"
-  git -C "$main_root" worktree remove "$feature_root"
+  ensure_feature_status
+  git -C "$main_root" worktree remove --force "$feature_root"
   git -C "$main_root" branch -d "$feature_branch"
 }
 

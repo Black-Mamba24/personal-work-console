@@ -116,6 +116,8 @@ test_successful_closeout_pushes_main_and_cleans_local_feature() {
   make_feature_worktree "codex/0006-test-change"
   write_change_docs "0006"
   printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  mkdir -p "$TMP_ROOT/feature/.codegraph"
+  printf "index\n" >"$TMP_ROOT/feature/.codegraph/cache"
   git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
   local output
   output="$(run_close "$TMP_ROOT/feature" 0)"
