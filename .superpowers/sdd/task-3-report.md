@@ -82,3 +82,20 @@ bash scripts/close-iteration.test.sh
 - GREEN：`bash scripts/close-iteration.test.sh` 通过，输出 `close-iteration tests passed`；既有修改合并路径内 `feature.txt` 后仍可回滚的测试继续通过。
 - `bash -n scripts/close-iteration.sh scripts/close-iteration.test.sh` 通过。
 - `git diff --check` 通过。
+
+## 第四次审查修复记录
+
+- 修复原因：回滚前只检查已跟踪脏路径，未跟踪文件不会出现在 `git diff --name-only HEAD` 中；当 feature 删除 tracked `old.txt`、验证阶段重新创建同名未跟踪文件时，`reset --hard` 可能覆盖该文件。
+- 实现：在 `reset --hard` 前扫描完整 `git status --porcelain=v1`；发现任意 `??` 路径时拒绝自动回滚，并输出未跟踪文件与手动恢复提示。合并范围内已跟踪脏路径的既有允许行为保持不变。
+- 新增回归测试：`test_main_validation_failure_refuses_rollback_with_untracked_overwrite_risk` 验证同名未跟踪 `old.txt` 被保留、内容不被覆盖、main 停留在合并提交且 feature worktree 保留。
+
+## 第四次修复验证
+
+- RED：新增回归测试在旧实现下失败，输出没有“未跟踪”拒绝信息，且旧逻辑会继续回滚。
+- GREEN：`bash scripts/close-iteration.test.sh` 通过，输出 `close-iteration tests passed`。
+- `bash -n scripts/close-iteration.sh scripts/close-iteration.test.sh` 通过。
+- `git diff --check` 通过。
+
+## 第四次审查 Concerns
+
+无。未运行项目级 npm、Cargo 或 Tauri 验证，因为本次修复仅涉及 shell closeout 回滚保护，指定的完整 shell 测试已通过。

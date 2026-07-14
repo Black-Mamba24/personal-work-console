@@ -237,6 +237,43 @@ SH
   [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain for repair"
 }
 
+test_main_validation_failure_refuses_rollback_with_untracked_overwrite_risk() {
+  make_repo
+  printf "tracked before merge\n" >"$TMP_ROOT/main/old.txt"
+  git -C "$TMP_ROOT/main" add old.txt
+  git -C "$TMP_ROOT/main" commit -m "add old file" >/dev/null
+  git -C "$TMP_ROOT/main" push origin main >/dev/null 2>&1
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  git -C "$TMP_ROOT/feature" rm old.txt >/dev/null
+  git -C "$TMP_ROOT/feature" add docs AGENTS.md
+  cat >"$TMP_ROOT/validate-main-creates-untracked-old.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$(pwd)" in
+  */main)
+    printf "untracked validation content\n" >"$PWD/old.txt"
+    exit 7
+    ;;
+  *) exit 0 ;;
+esac
+SH
+  chmod +x "$TMP_ROOT/validate-main-creates-untracked-old.sh"
+  set +e
+  local output
+  output="$(cd "$TMP_ROOT/feature" && PWC_CLOSE_ITERATION_VALIDATE_CMD="$TMP_ROOT/validate-main-creates-untracked-old.sh" "$SCRIPT_UNDER_TEST" 2>&1)"
+  local status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "expected closeout to fail on main validation"
+  assert_contains "$output" "rollback_main_merge"
+  assert_contains "$output" "未跟踪"
+  assert_contains "$output" "手动"
+  [[ -f "$TMP_ROOT/main/old.txt" ]] || fail "untracked validation file should be preserved"
+  grep -q "untracked validation content" "$TMP_ROOT/main/old.txt" || fail "untracked validation file should not be overwritten"
+  git -C "$TMP_ROOT/main" log --oneline -1 | grep -q "merge: bring change 0006 into main" || fail "local main should remain at the merge commit"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain for repair"
+}
+
 test_rejects_invalid_branch
 test_rejects_untracked_files_except_codegraph
 test_rejects_main_not_equal_origin_main
@@ -245,5 +282,6 @@ test_successful_closeout_pushes_main_and_cleans_local_feature
 test_main_validation_failure_rolls_back_local_main_only
 test_main_validation_failure_refuses_rollback_after_main_advances
 test_main_validation_failure_refuses_rollback_with_unrelated_dirty_path
+test_main_validation_failure_refuses_rollback_with_untracked_overwrite_risk
 
 echo "close-iteration tests passed"
