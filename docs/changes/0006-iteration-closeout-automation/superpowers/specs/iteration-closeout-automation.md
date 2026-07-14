@@ -170,7 +170,7 @@ PWC_CLOSE_ITERATION_VALIDATE_CMD='...'
 6. `push_feature`：推送当前 feature 分支到 `origin`。
 7. `merge_main`：重新 fetch 并确认 main 仍等于预检记录且 worktree 干净，再执行 `git merge --no-ff <feature-branch> -m "merge: bring change <id> into main"`。
 8. `validate_main`：在 main worktree 执行验证命令。
-9. `push_main`：重新验证 merge 第一父提交、main HEAD、`origin/main` 和 worktree 状态后，将已验证的 `main_merge_commit_full` 推送到 `refs/heads/main`，不以可变的本地 `main` 引用作为推送源。
+9. `push_main`：重新验证 merge 第一父提交、main HEAD、`origin/main` 和 worktree 状态后，将已验证的 `main_merge_commit_full` 推送到 `refs/heads/main`，不以可变的本地 `main` 引用作为推送源。成功标准是 `origin/main` 接收该 SHA；如果推送命令启动后本地 `main` 被并发推进，本地 `main` 可以领先于 `origin/main`，由人工处理，脚本不得推送该无关提交。
 10. `cleanup_local_feature`：确认 feature worktree/index 严格干净，仅清除允许的 `.codegraph/` 状态，再删除 feature worktree 和本地 feature 分支。
 
 脚本输出必须标明当前阶段。成功时输出摘要：
@@ -216,6 +216,8 @@ main 合并成功但验证失败时，只有同时满足以下条件才自动回
 - 保留 feature worktree 和本地 feature 分支。
 - 保留已推送的远端 feature 分支。
 - 输出失败阶段和后续修复建议，并在验证步骤失败时标明对应验证步骤。
+
+回滚成功后，最终失败报告仍归属 `validate_main`；`rollback_main_merge` 只记录内部操作。
 
 任一条件不满足时拒绝自动回滚，保留全部现场并输出人工恢复指引。脚本不得根据 merge 涉及的路径推断脏文件归属，也不得对 feature worktree 或远端执行破坏性操作。
 

@@ -15,7 +15,7 @@
 - 新增语义触发规则：只有用户明确表达“当前整个迭代已验收/完成/可以收口”时，Codex 才自动执行脚本。
 - 明确不使用 Git hook 承载语义触发；hook 不理解聊天语义，也不适合自动 merge/push。
 - 脚本必须在 `codex/<四位 Change ID>-<slug>` 迭代 worktree 中运行，并固定合入 `origin/main`。
-- 脚本在 `main` 与 `origin/main` 不完全一致、存在意外未跟踪文件、文档门禁或验证失败时中止。
+- 脚本在 `main` 与 `origin/main` 不完全一致、存在意外未跟踪文件、文档门禁或验证失败时中止；成功只表示 `origin/main` 已接收验证过的 merge SHA。
 - 成功后保留远端 feature 分支，只删除本地 feature worktree 和本地 feature 分支。
 
 ## 当前已确认决策
@@ -28,6 +28,7 @@
 - 提交信息由脚本按 Change ID 自动生成。
 - 如果 feature 已推送但 `main` 合并后验证失败，回滚本地未推送的 `main` 合并，保留远端 feature 分支，不推送 `main`。
 - `main` 推送失败时不自动重试、不自动 rebase，保留现场供人工处理。
+- 若验证后本地 `main` 被并发推进，本地 `main` 可以领先于 `origin/main`，必须人工处理；脚本只推送已验证的 merge SHA，不会推送该无关提交。
 - 本次不做 App 本地安装、发布、CI、GitHub PR 或远端 feature 分支删除。
 
 ## 文档状态

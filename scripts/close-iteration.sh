@@ -43,7 +43,7 @@ read_worktree_status() {
 parse_context() {
   log_stage "preflight_feature"
   feature_root="$(git_root)"
-  feature_branch="$(git -C "$feature_root" branch --show-current)"
+  feature_branch="$(git -C "$feature_root" branch --show-current)" || fail "$stage" "无法读取当前 feature 分支；请确认 HEAD 未分离后重试。"
   [[ "$feature_branch" =~ ^codex/([0-9]{4})-.+ ]] || fail "$stage" "当前分支必须匹配 codex/<四位 Change ID>-<slug>，实际为：$feature_branch"
   change_id="${BASH_REMATCH[1]}"
 }
@@ -85,8 +85,8 @@ ensure_main_ready() {
   main_root="$(find_main_worktree)" || fail "$stage" "找不到 main worktree。"
   git -C "$main_root" fetch origin main >/dev/null || fail "$stage" "无法 fetch origin/main；请手动检查网络与远端状态后重试。"
   local main_head origin_head main_status
-  main_head="$(git -C "$main_root" rev-parse HEAD)"
-  origin_head="$(git -C "$main_root" rev-parse origin/main)"
+  main_head="$(git -C "$main_root" rev-parse HEAD)" || fail "$stage" "无法读取本地 main HEAD；请人工检查 main worktree 后重试。"
+  origin_head="$(git -C "$main_root" rev-parse origin/main)" || fail "$stage" "无法读取 origin/main；请先检查 fetch 结果和远端引用后重试。"
   [[ "$main_head" == "$origin_head" ]] || fail "$stage" "本地 main 必须等于 origin/main。"
   main_status="$(read_worktree_status "$main_root")" || fail "$stage" "无法读取 main worktree 状态；请人工检查后重试。"
   [[ -z "$main_status" ]] || fail "$stage" "main worktree 必须干净。"
@@ -162,15 +162,15 @@ merge_main() {
   log_stage "merge_main"
   git -C "$main_root" fetch origin main >/dev/null || fail "$stage" "merge 前无法 fetch origin/main；请手动检查网络与远端状态。"
   local current_main origin_main main_status
-  current_main="$(git -C "$main_root" rev-parse HEAD)"
-  origin_main="$(git -C "$main_root" rev-parse origin/main)"
+  current_main="$(git -C "$main_root" rev-parse HEAD)" || fail "$stage" "无法读取 merge 前本地 main HEAD；请人工检查 main worktree 后重试。"
+  origin_main="$(git -C "$main_root" rev-parse origin/main)" || fail "$stage" "无法读取 merge 前 origin/main；请先检查 fetch 结果和远端引用后重试。"
   [[ "$current_main" == "$expected_main_head" && "$origin_main" == "$expected_main_head" ]] || fail "$stage" "merge 前 main 已变化：本地 main 和 origin/main 必须仍等于预检提交 ${expected_main_head}；请人工同步后重试。"
   main_status="$(read_worktree_status "$main_root")" || fail "$stage" "merge 前无法读取 main worktree 状态；请人工检查后重试。"
   [[ -z "$main_status" ]] || fail "$stage" "merge 前 main worktree 不再干净；请人工处理后重试。"
   main_before_merge="$expected_main_head"
   git -C "$main_root" merge --no-ff "$feature_branch" -m "merge: bring change $change_id into main" || fail "$stage" "main 合并失败，请在 main worktree 处理冲突。"
-  main_merge_commit_full="$(git -C "$main_root" rev-parse HEAD)"
-  main_merge_commit="$(git -C "$main_root" rev-parse --short HEAD)"
+  main_merge_commit_full="$(git -C "$main_root" rev-parse HEAD)" || fail "$stage" "main 合并后无法读取 merge commit；请保留 main worktree 并人工检查。"
+  main_merge_commit="$(git -C "$main_root" rev-parse --short HEAD)" || fail "$stage" "main 合并后无法读取 merge commit 短 SHA；请保留 main worktree 并人工检查。"
 }
 
 rollback_main_merge() {
@@ -193,7 +193,7 @@ validate_main() {
   log_stage "validate_main"
   if ! git -C "$main_root" diff --check "$expected_main_head..$main_merge_commit_full" -- || ! run_validation "$main_root"; then
     rollback_main_merge
-    fail "$stage" "main 验证失败，已回滚本地未推送的 main 合并；feature 分支现场已保留。请修复失败的验证步骤后重新运行收口脚本。"
+    fail "validate_main" "main 验证失败，已回滚本地未推送的 main 合并；feature 分支现场已保留。请修复失败的验证步骤后重新运行收口脚本。"
   fi
 }
 
@@ -201,9 +201,9 @@ push_main() {
   log_stage "push_main"
   git -C "$main_root" fetch origin main >/dev/null || fail "$stage" "main push 前无法 fetch origin/main；请保留本地 merge commit 并手动检查远端状态。"
   local current_main first_parent origin_main main_status
-  current_main="$(git -C "$main_root" rev-parse HEAD)"
-  first_parent="$(git -C "$main_root" rev-parse "$main_merge_commit_full^1")"
-  origin_main="$(git -C "$main_root" rev-parse origin/main)"
+  current_main="$(git -C "$main_root" rev-parse HEAD)" || fail "$stage" "无法读取 main push 前本地 main HEAD；请保留本地 merge commit 并人工检查。"
+  first_parent="$(git -C "$main_root" rev-parse "$main_merge_commit_full^1")" || fail "$stage" "无法读取 merge commit 第一父提交；请保留本地 merge commit 并人工检查。"
+  origin_main="$(git -C "$main_root" rev-parse origin/main)" || fail "$stage" "无法读取 main push 前 origin/main；请保留本地 merge commit 并人工检查远端引用。"
   [[ "$current_main" == "$main_merge_commit_full" ]] || fail "$stage" "main HEAD 已不再是脚本创建的 merge commit；请保留现场并手动检查。"
   [[ "$first_parent" == "$expected_main_head" ]] || fail "$stage" "merge commit 第一父提交不是预检 main；请保留现场并手动检查。"
   [[ "$origin_main" == "$expected_main_head" ]] || fail "$stage" "origin/main 在验证期间已变化；请保留本地 merge commit，人工同步后再推送。"

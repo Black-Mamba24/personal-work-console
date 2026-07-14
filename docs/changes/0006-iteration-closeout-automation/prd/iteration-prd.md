@@ -32,6 +32,7 @@
   - 推送 `main`。
   - 清理本地 feature worktree 和本地 feature 分支。
 - 脚本必须固定目标为 `origin/main`，不支持传入任意目标分支。
+- 收口成功仅表示 `origin/main` 已接收通过验证的 merge SHA；如果验证后本地 `main` 被并发推进，本地 `main` 可以领先于 `origin/main`，必须人工处理，脚本不得推送该无关提交。
 - 脚本必须在 `codex/<四位 Change ID>-<slug>` 迭代分支中运行；Change ID 从分支名解析。
 - 脚本必须自动生成提交信息：
   - feature commit：`chore: close change <Change ID>`
@@ -112,7 +113,8 @@
 
 - 在合法 feature worktree 中运行脚本，可以完成 feature 验证、提交、推送、`main` 合并、main 验证、推送和本地清理。
 - `main` 合并必须使用 `--no-ff` merge commit。
-- 成功后 `main` 与 `origin/main` 对齐，远端 feature 分支保留，本地 feature worktree 和本地 feature 分支被删除。
+- 成功后 `origin/main` 接收已验证的 merge SHA，远端 feature 分支保留，本地 feature worktree 和本地 feature 分支被删除。
+- 若本地 `main` 在验证后被并发推进，它可以领先于 `origin/main`；该本地无关提交由人工处理，脚本不得将其推送。
 
 ### 5.3 失败路径
 
