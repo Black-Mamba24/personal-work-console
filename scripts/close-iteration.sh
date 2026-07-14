@@ -49,8 +49,8 @@ parse_context() {
 }
 
 find_main_worktree() {
-  local current_path=""
-  local current_branch=""
+  local worktree_list current_path="" current_branch=""
+  worktree_list="$(git -C "$feature_root" worktree list --porcelain)" || return 2
   while IFS= read -r line; do
     case "$line" in
       worktree\ *) current_path="${line#worktree }" ;;
@@ -62,7 +62,7 @@ find_main_worktree() {
         fi
         ;;
     esac
-  done < <(git -C "$feature_root" worktree list --porcelain)
+  done <<< "$worktree_list"
   return 1
 }
 
@@ -82,7 +82,14 @@ ensure_feature_status() {
 
 ensure_main_ready() {
   log_stage "preflight_main"
-  main_root="$(find_main_worktree)" || fail "$stage" "找不到 main worktree。"
+  local main_worktree_status
+  if main_root="$(find_main_worktree)"; then
+    :
+  else
+    main_worktree_status=$?
+    [[ "$main_worktree_status" -eq 1 ]] && fail "$stage" "找不到 main worktree。"
+    fail "$stage" "无法读取 main worktree 列表；请人工执行 git worktree list --porcelain 检查 worktree 配置后重试。"
+  fi
   git -C "$main_root" fetch origin main >/dev/null || fail "$stage" "无法 fetch origin/main；请手动检查网络与远端状态后重试。"
   local main_head origin_head main_status
   main_head="$(git -C "$main_root" rev-parse HEAD)" || fail "$stage" "无法读取本地 main HEAD；请人工检查 main worktree 后重试。"
@@ -148,6 +155,9 @@ commit_feature() {
     feature_commit="skipped"
     echo "没有 staged 变更，跳过 feature commit。"
     return
+  else
+    local staged_diff_status=$?
+    [[ "$staged_diff_status" -eq 1 ]] || fail "$stage" "无法读取 staged diff 状态；请人工执行 git diff --cached --quiet 检查 index 后重试。"
   fi
   git -C "$feature_root" commit -m "chore: close change $change_id" || fail "$stage" "feature 提交失败；请保留当前 worktree，手动检查 commit hook 与 index 后重试。"
   feature_commit="$(git -C "$feature_root" rev-parse --short HEAD)" || fail "$stage" "无法读取 feature commit；请手动检查分支状态。"

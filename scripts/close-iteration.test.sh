@@ -251,6 +251,62 @@ SH
   assert_contains "$output" "无法读取 origin/main"
 }
 
+test_reports_preflight_when_main_worktree_list_read_fails() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  git -C "$TMP_ROOT/feature" add docs AGENTS.md
+  local bin_dir real_git output status
+  bin_dir="$TMP_ROOT/git-wrapper-bin"
+  real_git="$(command -v git)"
+  mkdir -p "$bin_dir"
+  cat >"$bin_dir/git" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "-C" && "${3:-}" == "worktree" && "${4:-}" == "list" && "${5:-}" == "--porcelain" ]]; then
+  echo "forced main worktree list read failure" >&2
+  exit 87
+fi
+exec "$PWC_REAL_GIT" "$@"
+SH
+  chmod +x "$bin_dir/git"
+  set +e
+  output="$(cd "$TMP_ROOT/feature" && PATH="$bin_dir:$PATH" PWC_CLOSE_ITERATION_VALIDATE_CMD=true PWC_REAL_GIT="$real_git" "$SCRIPT_UNDER_TEST" 2>&1)"
+  status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "expected closeout to fail when listing worktrees fails"
+  assert_contains "$output" "[preflight_main]"
+  assert_contains "$output" "无法读取 main worktree 列表"
+}
+
+test_reports_commit_feature_when_staged_diff_read_fails() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  git -C "$TMP_ROOT/feature" add docs AGENTS.md
+  local bin_dir real_git output status
+  bin_dir="$TMP_ROOT/git-wrapper-bin"
+  real_git="$(command -v git)"
+  mkdir -p "$bin_dir"
+  cat >"$bin_dir/git" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "-C" && "${3:-}" == "diff" && "${4:-}" == "--cached" && "${5:-}" == "--quiet" ]]; then
+  echo "forced staged diff read failure" >&2
+  exit 88
+fi
+exec "$PWC_REAL_GIT" "$@"
+SH
+  chmod +x "$bin_dir/git"
+  set +e
+  output="$(cd "$TMP_ROOT/feature" && PATH="$bin_dir:$PATH" PWC_CLOSE_ITERATION_VALIDATE_CMD=true PWC_REAL_GIT="$real_git" "$SCRIPT_UNDER_TEST" 2>&1)"
+  status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "expected closeout to fail when reading staged diff fails"
+  assert_contains "$output" "[commit_feature]"
+  assert_contains "$output" "无法读取 staged diff 状态"
+}
+
 test_successful_closeout_pushes_main_and_cleans_local_feature() {
   make_repo
   make_feature_worktree "codex/0006-test-change"
@@ -550,6 +606,8 @@ test_rejects_missing_docs_readme_review_route
 test_custom_validation_still_rejects_staged_trailing_whitespace
 test_default_validation_stops_at_first_failure
 test_reports_preflight_when_origin_main_state_read_fails
+test_reports_preflight_when_main_worktree_list_read_fails
+test_reports_commit_feature_when_staged_diff_read_fails
 test_successful_closeout_pushes_main_and_cleans_local_feature
 test_push_main_uses_validated_merge_commit_sha
 test_refuses_cleanup_when_feature_becomes_dirty_after_push
