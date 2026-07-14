@@ -39,7 +39,7 @@ Change 0004 已形成相对该基线的[已确认增量产品需求](changes/000
 
 Change 0005 已形成相对父迭代的[增量产品需求](changes/0005-ai-news-plugin-and-readme-refresh/prd/iteration-prd.md)、[已批准技术规格](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/specs/ai-news-plugin-and-readme-refresh.md)、[实施计划](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/plans/ai-news-plugin-and-readme-refresh.md)与[验收记录](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md)，并已于 2026-07-14 完成用户验收。后续产品或实现变更必须分配新的 Change ID，不得回写本 change 的需求与规格。
 
-Change 0006 正在形成相对父迭代的[增量产品需求](changes/0006-iteration-closeout-automation/prd/iteration-prd.md)与[技术规格草案](changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md)，用于把迭代验收后的 feature 提交、合并 `main`、验证、推送和本地清理流程收敛为脚本。该 spec 经用户确认前不得开始代码实现。
+Change 0006 已形成相对父迭代的[增量产品需求](changes/0006-iteration-closeout-automation/prd/iteration-prd.md)、[已批准技术规格](changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md)与[实施计划](changes/0006-iteration-closeout-automation/superpowers/plans/iteration-closeout-automation.md)，用于把迭代验收后的 feature 提交、合并 `main`、验证、推送和本地清理流程收敛为脚本。实现完成前不得将该 change 标记为已实现。
 
 根目录不保存第二份 PRD 或 spec 正文。理解产品背景时读取最近的全量基线及其后的增量 PRD；实施代码时只使用当前 change 已批准的 spec，不从 PRD 链自行推断实现。
 

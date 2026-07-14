@@ -112,9 +112,30 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 - `docs/changes/0005-ai-news-plugin-and-readme-refresh/superpowers/specs/ai-news-plugin-and-readme-refresh.md`：Change 0005 已批准技术规格。
 - `docs/changes/0005-ai-news-plugin-and-readme-refresh/superpowers/plans/ai-news-plugin-and-readme-refresh.md`：Change 0005 单一分阶段实施计划与执行记录；历史任务不得重做。
 - `docs/changes/0005-ai-news-plugin-and-readme-refresh/superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md`：Change 0005 验收记录；该 change 已于 2026-07-14 用户验收通过。
+- `docs/changes/0006-iteration-closeout-automation/prd/iteration-prd.md`：Change 0006 已确认的增量产品需求，仅作产品参考，不能替代已批准 spec。
+- `docs/changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md`：Change 0006 已批准技术规格。
+- `docs/changes/0006-iteration-closeout-automation/superpowers/plans/iteration-closeout-automation.md`：Change 0006 实施计划；按任务逐步执行，历史任务不得重做。
 - `apps/`：未来的产品应用，桌面客户端应放在这里。
 - `packages/`：共享核心包，如插件协议、运行时、存储层、通知桥接和共享 UI 原语。
 - `prototypes/`：Demo 和视觉原型。正式代码不得从该目录导入。
+
+## 迭代收口自动化
+
+当用户明确表达当前整个迭代已验收通过、已完成、已经 OK，或可以合并 `main` 并推送时，必须在当前迭代 feature worktree 中直接运行：
+
+```bash
+scripts/close-iteration.sh
+```
+
+该语句本身就是执行授权，不再二次确认。脚本失败时，报告失败阶段、关键输出和人工处理建议。
+
+以下语义不得触发脚本：
+
+- 条件句，例如“如果验收通过再合并”。
+- 否定句，例如“还没验收”。
+- 任务级 OK，例如“这个按钮 OK”。
+- 历史状态描述，例如“0004 已经完成发布并验收了”。
+- 不包含当前迭代合并意图的状态闲聊。
 
 ## 实现指导
 
