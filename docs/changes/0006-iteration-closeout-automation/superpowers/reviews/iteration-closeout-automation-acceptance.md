@@ -34,3 +34,8 @@
 
 - 脚本测试使用临时仓库和轻量验证命令覆盖 Git 状态机；真实 Tauri release build 会在实际收口时由脚本默认验证链执行。
 - 语义触发依赖 Codex 遵守 `AGENTS.md`，不是 Git 自身强制机制。
+
+## Reviewer 修复复核
+
+- 恢复 `.superpowers/sdd/task-3-report.md` 与 `main` 一致，未将任何 `.superpowers` 文件加入本次提交。
+- 重新执行 `git diff --name-only main...HEAD` 后，变更文件仅限本 change 要求的文档、脚本和仓库级说明文件；不包含 `.superpowers/sdd/task-3-report.md`。

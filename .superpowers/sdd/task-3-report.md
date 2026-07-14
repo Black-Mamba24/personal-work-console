@@ -1,101 +1,109 @@
-# Task 3: Main Validation Failure Rollback
+# Task 3: 前端 AIHot 解码、日期和高亮逻辑报告
 
-## Status
+## 状态
 
-已完成。新增主分支验证失败时的本地合并回滚，并保留 feature worktree 与远端 feature 分支。
+已完成授权范围内的 AIHot 客户端和单元测试，并创建提交 `559eca0 feat: add aihot client decoder`。
 
 ## TDD 证据
 
-先加入 `test_main_validation_failure_rolls_back_local_main_only`，运行：
+### RED
+
+先创建 `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts`，随后在 `apps/desktop` 目录运行：
 
 ```sh
-bash scripts/close-iteration.test.sh
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:/Users/ssry/project/personal-work-console/.worktrees/codex/0005-ai-news-plugin/node_modules/.bin:$PATH vitest --run src/plugins/ai-news/aiHotClient.test.ts
 ```
 
-测试按预期失败，原因是输出中没有 `rollback`，现有实现未执行回滚。
+结果为预期失败：Vitest 报错 `Failed to resolve import "./aiHotClient"`，因为实现文件尚不存在；测试套件未执行任何测试。
 
-随后实现 `rollback_main_merge`，并让 `validate_main` 在验证失败时先回滚，再以失败状态退出。重新运行完整测试通过。
+### GREEN
 
-## 修改
+创建最小实现后，使用同一命令重新运行：
 
-- `scripts/close-iteration.sh`
-  - 新增 `rollback_main_merge`，使用 `main_before_merge` 执行 `git reset --merge`。
-  - 主分支验证失败时执行回滚，并报告 feature 分支现场已保留。
-- `scripts/close-iteration.test.sh`
-  - 新增主验证失败回归测试，验证本地 `main` 回到合并前提交、`origin/main` 不变、feature worktree 和远端 feature 分支保留。
+```text
+Test Files  1 passed (1)
+Tests       7 passed (7)
+```
 
-未修改 `docs/README.md`、`AGENTS.md` 或其他文件。
+覆盖的行为：
 
-## Commit(s)
+- Tauri 固定命令及参数。
+- Asia/Shanghai 的今天、昨天和 `since` 计算。
+- 每日资讯的必要字段解码、日期过滤与分组。
+- 有限分数的稳定 TOP2 高亮。
+- 缺少 `items` 的错误信息。
+- 热点资讯的顺序、可选字段和来源数量解码。
 
-- `f1ae315 fix: roll back main when closeout validation fails`
+## 修改文件
 
-## 验证
+- `apps/desktop/src/plugins/ai-news/aiHotClient.ts`
+- `apps/desktop/src/plugins/ai-news/aiHotClient.test.ts`
 
-- RED：新增测试在未实现回滚时失败。
-- GREEN：`bash scripts/close-iteration.test.sh` 通过，输出 `close-iteration tests passed`。
-- `bash -n scripts/close-iteration.sh scripts/close-iteration.test.sh` 通过。
-- `git diff --check` 通过。
-- 提交后重新运行完整 shell 测试通过。
-- 提交后代码相关工作树干净；本报告文件按任务要求单独更新，未纳入该提交。
+## 实现说明
+
+- 通过 `invoke<string>` 调用 Task 2 提供的 `fetch_aihot_selected_items` 与 `fetch_aihot_hot_topics`，并只在客户端解析 JSON。
+- 使用原生 `Intl.DateTimeFormat` 生成上海日期键；未添加日期库或依赖。
+- 对不可信响应先验证 `items` 数组，再跳过每日资讯的缺失必要字段条目。
+- 每日资讯仅保留今天和昨天，按发布时间降序排列；高亮只考虑有限数值分数，并在并列时保持输入顺序。
 
 ## 自审
 
-- 回滚仅发生在 `validate_main` 失败路径，不影响成功 closeout。
-- 回滚使用合并前提交值，不执行远端回滚，因此不会修改 `origin/main`。
-- 失败路径在 `push_main` 和 `cleanup_local_feature` 之前退出，因此 feature 现场保留。
-- 未发现超出 Task 3 范围的改动。
-
-## Concerns
-
-无。未运行项目级 npm、Cargo 或 Tauri 验证，因为本任务仅涉及 shell closeout 脚本，指定的完整 shell 测试已通过。
-
-## 第二次审查修复记录
-
-- 修复原因：`rollback_main_merge` 使用 `reset --hard` 前未确认本地 `main` 仍是本脚本创建的合并提交，也未确认 `origin/main` 仍是合并前提交，存在误重置后续人工提交的风险。
-- 实现：单独保存完整合并提交哈希 `main_merge_commit_full`；回滚前刷新并校验本地 `HEAD == main_merge_commit_full` 且 `origin/main == main_before_merge`。任一条件不满足时拒绝自动回滚，并要求手动恢复。
-- 新增回归测试：验证命令在 `main` 合并后创建新的本地提交并失败时，脚本拒绝回滚，本地 `main` 保留该先进提交，`origin/main` 和 feature worktree 保持不变。
-
-## 第二次修复验证
-
-- RED：新增 `test_main_validation_failure_refuses_rollback_after_main_advances` 后，旧实现会执行回滚，测试因输出缺少“手动”而失败。
-- GREEN：`bash scripts/close-iteration.test.sh` 通过，输出 `close-iteration tests passed`；既有验证命令修改已跟踪文件的回滚测试也通过。
+- 已确认实现仅修改本任务拥有的两个源文件；未修改工作台集成、React 组件、CSS、README 或既有插件。
 - `git diff --check` 通过。
-- `bash -n scripts/close-iteration.sh scripts/close-iteration.test.sh` 通过。
+- 聚焦测试通过，且 RED 失败原因与新增模块严格对应。
+- 实现严格采用任务简报中的接口、命令名、错误文案与固定值。
 
-## Reviewer 修复记录
+## 关注项
 
-- RED：将主验证命令改为先修改合并引入的已跟踪文件 `feature.txt`，再以非零状态退出；原有 `git reset --merge` 未能恢复本地 `main`，回归测试失败并报告本地 `main` 未回到合并前提交。
-- GREEN：`rollback_main_merge` 改为在预检确认干净且由脚本创建的主工作树中执行 `git reset --hard "$main_before_merge"`。
-- 验证：`bash scripts/close-iteration.test.sh` 通过，输出 `close-iteration tests passed`；回归测试同时确认本地 `main` 恢复、`origin/main` 未变化、feature worktree 保留、远端 feature 分支保留。
-- 额外检查：`bash -n scripts/close-iteration.sh scripts/close-iteration.test.sh` 和 `git diff --check` 通过。
+执行 `tsc --noEmit` 时失败，但失败位于本任务授权范围外的 `src/workbench/WorkbenchPage.tsx`：三个 `Record<PluginId, ...>` 映射尚未包含 `"ai-news"`。这是 AI News 后续工作台集成任务需要完成的改动；本任务未修改该文件，因此不能在此处修复。
 
-## 第三次审查修复记录
+## Review 修复：非法每日发布时间
 
-- 修复原因：在主分支验证修改合并范围外的已跟踪文件后，`git reset --hard` 会删除这类无关的本地修改。
-- 实现：回滚前计算脚本创建的合并提交相对第一父提交的变更路径；检查 `git diff HEAD` 的全部已跟踪脏路径。若发现范围外路径，拒绝自动回滚并提示手动恢复；合并范围内的脏路径仍允许回滚。
-- 新增回归测试：`test_main_validation_failure_refuses_rollback_with_unrelated_dirty_path` 让主验证修改既有的 `README.md` 后失败，断言自动回滚被拒绝、local main 保留在合并提交、`README.md` 修改和 feature worktree 均保留供手动恢复。
+### 问题
 
-## 第三次修复验证
+每日资讯解码只检查 `publishedAt` 是非空字符串。上游返回不可解析的时间字符串时，后续 `getShanghaiDateKey(new Date(item.publishedAt))` 会抛出 `RangeError: Invalid time value`，导致整次每日刷新失败。
 
-- RED：新增回归测试在旧实现下失败，原有逻辑会执行 `reset --hard`，输出不包含手动恢复提示。
-- GREEN：`bash scripts/close-iteration.test.sh` 通过，输出 `close-iteration tests passed`；既有修改合并路径内 `feature.txt` 后仍可回滚的测试继续通过。
-- `bash -n scripts/close-iteration.sh scripts/close-iteration.test.sh` 通过。
-- `git diff --check` 通过。
+### 修复
 
-## 第四次审查修复记录
+- 在 `decodeNewsItems` 中验证 `publishedAt` 解析后的时间戳；解析失败的每日记录直接跳过。
+- 新增回归测试，验证一条非法记录不会阻止合法每日资讯进入今天分组。
 
-- 修复原因：回滚前只检查已跟踪脏路径，未跟踪文件不会出现在 `git diff --name-only HEAD` 中；当 feature 删除 tracked `old.txt`、验证阶段重新创建同名未跟踪文件时，`reset --hard` 可能覆盖该文件。
-- 实现：在 `reset --hard` 前扫描完整 `git status --porcelain=v1`；发现任意 `??` 路径时拒绝自动回滚，并输出未跟踪文件与手动恢复提示。合并范围内已跟踪脏路径的既有允许行为保持不变。
-- 新增回归测试：`test_main_validation_failure_refuses_rollback_with_untracked_overwrite_risk` 验证同名未跟踪 `old.txt` 被保留、内容不被覆盖、main 停留在合并提交且 feature worktree 保留。
+### 验证
 
-## 第四次修复验证
+```text
+Test Files  1 passed (1)
+Tests       8 passed (8)
+```
 
-- RED：新增回归测试在旧实现下失败，输出没有“未跟踪”拒绝信息，且旧逻辑会继续回滚。
-- GREEN：`bash scripts/close-iteration.test.sh` 通过，输出 `close-iteration tests passed`。
-- `bash -n scripts/close-iteration.sh scripts/close-iteration.test.sh` 通过。
-- `git diff --check` 通过。
+使用命令：
 
-## 第四次审查 Concerns
+```sh
+PATH=/Users/ssry/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:/Users/ssry/project/personal-work-console/.worktrees/codex/0005-ai-news-plugin/node_modules/.bin:$PATH vitest --run src/plugins/ai-news/aiHotClient.test.ts
+```
 
-无。未运行项目级 npm、Cargo 或 Tauri 验证，因为本次修复仅涉及 shell closeout 回滚保护，指定的完整 shell 测试已通过。
+`git diff --check` 通过。修改仍限制在本任务拥有的两个 AIHot 客户端文件内。
+
+## Review 二次修复：严格校验 AIHot 每日时间戳
+
+### 问题
+
+`new Date(publishedAt).getTime()` 会接受并规范化 `2026-02-30T01:00:00.000Z` 这类不存在的日历日期，导致非法资讯被错误展示。
+
+### 修复
+
+- 新增 `isValidAiHotTimestamp`，要求时间戳可解析且 `new Date(value).toISOString() === value`。
+- 每日资讯解码遇到格式非法或日历日期非法的 `publishedAt` 时直接跳过。
+- 新增回归测试，验证 `2026-02-30T01:00:00.000Z` 不会进入当天分组。
+
+### 验证
+
+先运行新增回归测试，旧实现按预期失败：非法日期被规范化后进入 `2026-03-02` 的“今天”分组。
+
+修复后使用指定命令验证：
+
+```text
+Test Files  1 passed (1)
+Tests       9 passed (9)
+```
+
+`git diff --check` 通过；修改仍限制在 `aiHotClient.ts` 和 `aiHotClient.test.ts`，未触及其他授权外文件。
