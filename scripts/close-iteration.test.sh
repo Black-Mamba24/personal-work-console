@@ -4,6 +4,15 @@ set -Eeuo pipefail
 SCRIPT_UNDER_TEST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/close-iteration.sh"
 TMP_ROOT=""
 
+cleanup_tmp_root() {
+  if [[ -n "$TMP_ROOT" && -d "$TMP_ROOT" ]]; then
+    rm -rf "$TMP_ROOT"
+  fi
+  TMP_ROOT=""
+}
+
+trap cleanup_tmp_root EXIT
+
 fail() {
   echo "FAIL: $*" >&2
   exit 1
@@ -16,6 +25,7 @@ assert_contains() {
 }
 
 make_repo() {
+  cleanup_tmp_root
   TMP_ROOT="$(mktemp -d)"
   git init --bare "$TMP_ROOT/origin.git" >/dev/null
   git clone "$TMP_ROOT/origin.git" "$TMP_ROOT/main" >/dev/null 2>&1
@@ -37,7 +47,8 @@ make_feature_worktree() {
 
 write_change_docs() {
   local change_id="$1"
-  local change_dir="$TMP_ROOT/feature/docs/changes/${change_id}-test-change"
+  local change_name="${change_id}-test-change"
+  local change_dir="$TMP_ROOT/feature/docs/changes/$change_name"
   mkdir -p "$change_dir/prd" "$change_dir/superpowers/specs" "$change_dir/superpowers/plans" "$change_dir/superpowers/reviews"
   printf "# Change %s\n" "$change_id" >"$change_dir/README.md"
   printf "# PRD %s\n" "$change_id" >"$change_dir/prd/iteration-prd.md"
@@ -45,8 +56,18 @@ write_change_docs() {
   printf "# Plan %s\n" "$change_id" >"$change_dir/superpowers/plans/test.md"
   printf "# Review %s\n" "$change_id" >"$change_dir/superpowers/reviews/test.md"
   mkdir -p "$TMP_ROOT/feature/docs"
-  printf "Change %s\n" "$change_id" >"$TMP_ROOT/feature/docs/README.md"
-  printf "Change %s\n" "$change_id" >"$TMP_ROOT/feature/AGENTS.md"
+  printf '%s\n' \
+    "[PRD](changes/$change_name/prd/iteration-prd.md)" \
+    "[Spec](changes/$change_name/superpowers/specs/test.md)" \
+    "[Plan](changes/$change_name/superpowers/plans/test.md)" \
+    "[Review](changes/$change_name/superpowers/reviews/test.md)" \
+    >"$TMP_ROOT/feature/docs/README.md"
+  printf '%s\n' \
+    "docs/changes/$change_name/prd/iteration-prd.md" \
+    "docs/changes/$change_name/superpowers/specs/test.md" \
+    "docs/changes/$change_name/superpowers/plans/test.md" \
+    "docs/changes/$change_name/superpowers/reviews/test.md" \
+    >"$TMP_ROOT/feature/AGENTS.md"
 }
 
 run_close() {
@@ -111,6 +132,55 @@ test_rejects_missing_change_docs() {
   assert_contains "$output" "docs/changes/0006-"
 }
 
+test_rejects_missing_agents_review_route() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf '%s\n' \
+    "docs/changes/0006-test-change/prd/iteration-prd.md" \
+    "docs/changes/0006-test-change/superpowers/specs/test.md" \
+    "docs/changes/0006-test-change/superpowers/plans/test.md" \
+    >"$TMP_ROOT/feature/AGENTS.md"
+  git -C "$TMP_ROOT/feature" add docs AGENTS.md
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "check_docs"
+  assert_contains "$output" "AGENTS.md"
+  assert_contains "$output" "superpowers/reviews/test.md"
+}
+
+test_rejects_missing_docs_readme_review_route() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf '%s\n' \
+    "[PRD](changes/0006-test-change/prd/iteration-prd.md)" \
+    "[Spec](changes/0006-test-change/superpowers/specs/test.md)" \
+    "[Plan](changes/0006-test-change/superpowers/plans/test.md)" \
+    >"$TMP_ROOT/feature/docs/README.md"
+  git -C "$TMP_ROOT/feature" add docs AGENTS.md
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "check_docs"
+  assert_contains "$output" "docs/README.md"
+  assert_contains "$output" "superpowers/reviews/test.md"
+}
+
+test_custom_validation_still_rejects_staged_trailing_whitespace() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "trailing whitespace   \n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  local feature_before output
+  feature_before="$(git -C "$TMP_ROOT/feature" rev-parse HEAD)"
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "validate_feature"
+  assert_contains "$output" "trailing whitespace"
+  [[ "$(git -C "$TMP_ROOT/feature" rev-parse HEAD)" == "$feature_before" ]] || fail "feature validation failure must not commit"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain after feature validation failure"
+}
+
 test_successful_closeout_pushes_main_and_cleans_local_feature() {
   make_repo
   make_feature_worktree "codex/0006-test-change"
@@ -123,6 +193,8 @@ test_successful_closeout_pushes_main_and_cleans_local_feature() {
   output="$(run_close "$TMP_ROOT/feature" 0)"
   assert_contains "$output" "push_main"
   assert_contains "$output" "cleanup_local_feature"
+  assert_contains "$output" "main_push_result=pushed"
+  assert_contains "$output" "cleanup_result=worktree_removed_and_branch_deleted"
   git -C "$TMP_ROOT/main" fetch origin main >/dev/null
   [[ "$(git -C "$TMP_ROOT/main" rev-parse main)" == "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" ]] || fail "main and origin/main should match"
   git -C "$TMP_ROOT/main" log --oneline -1 | grep -q "merge: bring change 0006 into main" || fail "missing merge commit"
@@ -130,6 +202,60 @@ test_successful_closeout_pushes_main_and_cleans_local_feature() {
   [[ ! -d "$TMP_ROOT/feature" ]] || fail "feature worktree should be removed"
   git -C "$TMP_ROOT/main" show-ref --verify --quiet refs/heads/codex/0006-test-change && fail "local feature branch should be deleted"
   git -C "$TMP_ROOT/main" ls-remote --heads origin codex/0006-test-change | grep -q "codex/0006-test-change" || fail "remote feature branch should be retained"
+}
+
+test_refuses_cleanup_when_feature_becomes_dirty_after_push() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  cat >"$TMP_ROOT/main/.git/hooks/pre-push" <<SH
+#!/usr/bin/env bash
+while read -r local_ref _remote_ref _local_sha _remote_sha; do
+  if [[ "\$local_ref" == "refs/heads/codex/0006-test-change" ]]; then
+    printf "dirty after feature push\n" >"$TMP_ROOT/feature/feature.txt"
+  fi
+done
+SH
+  chmod +x "$TMP_ROOT/main/.git/hooks/pre-push"
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "cleanup_local_feature"
+  assert_contains "$output" "人工"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "dirty feature worktree must be preserved"
+  grep -q "dirty after feature push" "$TMP_ROOT/feature/feature.txt" || fail "dirty tracked file must be preserved"
+  git -C "$TMP_ROOT/main" show-ref --verify --quiet refs/heads/codex/0006-test-change || fail "local feature branch must be preserved"
+}
+
+test_refuses_merge_when_main_advances_during_feature_push() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  local expected_main output
+  expected_main="$(git -C "$TMP_ROOT/main" rev-parse HEAD)"
+  cat >"$TMP_ROOT/main/.git/hooks/pre-push" <<SH
+#!/usr/bin/env bash
+while read -r local_ref _remote_ref _local_sha _remote_sha; do
+  if [[ "\$local_ref" == "refs/heads/codex/0006-test-change" ]]; then
+    printf "concurrent local main\n" >"$TMP_ROOT/main/concurrent-main.txt"
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    git -C "$TMP_ROOT/main" add concurrent-main.txt
+    git -C "$TMP_ROOT/main" commit -m "concurrent local main" >/dev/null
+  fi
+done
+SH
+  chmod +x "$TMP_ROOT/main/.git/hooks/pre-push"
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "merge_main"
+  assert_contains "$output" "origin/main"
+  assert_contains "$output" "人工"
+  git -C "$TMP_ROOT/main" log --oneline -1 | grep -q "concurrent local main" || fail "concurrent local main commit should remain"
+  git -C "$TMP_ROOT/main" fetch origin main >/dev/null
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" == "$expected_main" ]] || fail "concurrent local main commit must not be pushed"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain when main changes"
 }
 
 test_main_validation_failure_rolls_back_local_main_only() {
@@ -144,10 +270,7 @@ test_main_validation_failure_rolls_back_local_main_only() {
 #!/usr/bin/env bash
 set -euo pipefail
 case "$(pwd)" in
-  */main)
-    printf "validation mutation\n" >"$PWD/feature.txt"
-    exit 7
-    ;;
+  */main) exit 7 ;;
   *) exit 0 ;;
 esac
 SH
@@ -165,6 +288,37 @@ SH
   [[ "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" == "$main_before" ]] || fail "origin/main should remain unchanged"
   [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain for repair"
   git -C "$TMP_ROOT/main" ls-remote --heads origin codex/0006-test-change | grep -q "codex/0006-test-change" || fail "remote feature branch should remain"
+}
+
+test_main_validation_failure_refuses_rollback_with_dirty_merge_path() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  cat >"$TMP_ROOT/validate-main-dirties-merge-path.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$(pwd)" in
+  */main)
+    printf "concurrent merge-path edit\n" >"$PWD/feature.txt"
+    exit 7
+    ;;
+  *) exit 0 ;;
+esac
+SH
+  chmod +x "$TMP_ROOT/validate-main-dirties-merge-path.sh"
+  set +e
+  local output
+  output="$(cd "$TMP_ROOT/feature" && PWC_CLOSE_ITERATION_VALIDATE_CMD="$TMP_ROOT/validate-main-dirties-merge-path.sh" "$SCRIPT_UNDER_TEST" 2>&1)"
+  local status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "expected closeout to fail on main validation"
+  assert_contains "$output" "rollback_main_merge"
+  assert_contains "$output" "手动"
+  git -C "$TMP_ROOT/main" log --oneline -1 | grep -q "merge: bring change 0006 into main" || fail "local main should remain at the merge commit"
+  grep -q "concurrent merge-path edit" "$TMP_ROOT/main/feature.txt" || fail "dirty merge-path edit must be preserved"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain for repair"
 }
 
 test_main_validation_failure_refuses_rollback_after_main_advances() {
@@ -278,8 +432,14 @@ test_rejects_invalid_branch
 test_rejects_untracked_files_except_codegraph
 test_rejects_main_not_equal_origin_main
 test_rejects_missing_change_docs
+test_rejects_missing_agents_review_route
+test_rejects_missing_docs_readme_review_route
+test_custom_validation_still_rejects_staged_trailing_whitespace
 test_successful_closeout_pushes_main_and_cleans_local_feature
+test_refuses_cleanup_when_feature_becomes_dirty_after_push
+test_refuses_merge_when_main_advances_during_feature_push
 test_main_validation_failure_rolls_back_local_main_only
+test_main_validation_failure_refuses_rollback_with_dirty_merge_path
 test_main_validation_failure_refuses_rollback_after_main_advances
 test_main_validation_failure_refuses_rollback_with_unrelated_dirty_path
 test_main_validation_failure_refuses_rollback_with_untracked_overwrite_risk

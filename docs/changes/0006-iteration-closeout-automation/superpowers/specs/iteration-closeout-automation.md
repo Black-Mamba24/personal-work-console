@@ -80,12 +80,14 @@ scripts/close-iteration.sh
 
 ### 6.3 main 同步门禁
 
-脚本进入 main 合并流程前必须执行 `git fetch origin main`，并确认：
+脚本在预检时执行 `git fetch origin main`，确认以下条件并记录当时的 main HEAD 为 `expected_main_head`：
 
 - 本地 `main` HEAD 等于 `origin/main`。
 - 本地 `main` worktree 没有未提交变更。
 
-如果本地 `main` 领先、落后、分叉或有未提交变更，脚本中止，不自动 pull、rebase 或 reset。
+feature push 完成后、main merge 开始前，脚本必须再次 fetch，并确认本地 main HEAD、`origin/main` 仍都等于 `expected_main_head`，且 main worktree 仍然干净。main 验证完成后、main push 开始前，脚本必须再次 fetch，并确认当前 HEAD 仍是脚本创建的 merge commit、该 merge commit 第一父提交等于 `expected_main_head`、`origin/main` 仍等于 `expected_main_head`，且 main worktree 仍然干净。
+
+任一阶段发现本地 `main` 领先、落后、分叉、被并发推进或有未提交变更，脚本中止，不自动 pull、rebase 或 reset，也不把并发提交推送到 `origin/main`。
 
 ## 7. 文件状态门禁
 
@@ -106,6 +108,8 @@ scripts/close-iteration.sh
 
 如果用户需要提交新文件，必须在运行脚本前显式 staged。
 
+成功推送 main 后、执行破坏性本地清理前，feature worktree 和 index 必须严格干净，只允许 `.codegraph/` 下的 untracked 本地状态。任何 tracked、staged、unstaged 或其他 untracked 变化都必须中止清理，保留 feature worktree 和本地 feature 分支，并输出人工恢复指引。
+
 ### 7.2 文档门禁
 
 脚本必须根据 Change ID 检查以下路径：
@@ -118,19 +122,25 @@ docs/changes/<change-id>-*/superpowers/plans/*.md
 docs/changes/<change-id>-*/superpowers/reviews/*.md
 ```
 
-并检查：
+并检查每个实际存在的 PRD、spec、plan 和 review 文件都有精确路由：
 
-- `docs/README.md` 包含当前 Change ID。
-- `AGENTS.md` 包含当前 Change ID。
+- `AGENTS.md` 包含对应的 `docs/changes/<change-dir>/...` 路径。
+- `docs/README.md` 包含对应的 `changes/<change-dir>/...` 路径。
 
-实现上只需要检查存在性和 Change ID 引用，不做 Markdown 语义解析。
+实现上只检查文件存在性和精确路径字符串，不做 Markdown 语义解析。
 
 ## 8. 验证命令
 
-脚本默认验证命令按顺序执行：
+脚本在 feature 和 main 验证中始终先执行 worktree 与 index whitespace 检查：
 
 ```bash
 git diff --check
+git diff --cached --check
+```
+
+feature 最终提交前还必须检查 `expected_main_head..HEAD` 范围内已经提交的 feature 内容；main merge 后必须检查 `expected_main_head..main_merge_commit` 范围。随后默认验证命令按顺序执行：
+
+```bash
 npm run test --workspaces --if-present
 npm run build --workspace apps/desktop
 cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
@@ -146,7 +156,7 @@ npm run tauri -- build
 PWC_CLOSE_ITERATION_VALIDATE_CMD='...'
 ```
 
-当该变量存在时，脚本在 feature 和 main 两处都执行该命令替代默认验证链。正式文档只说明这是脚本测试入口，不作为日常收口推荐用法。
+当该变量存在时，脚本在 feature 和 main 两处都执行该命令替代 npm、Cargo 与 Tauri 默认验证链，但不能替代 worktree、index 或提交范围的 whitespace 检查。正式文档只说明这是脚本测试入口，不作为日常收口推荐用法。
 
 ## 9. 收口状态机
 
@@ -158,10 +168,10 @@ PWC_CLOSE_ITERATION_VALIDATE_CMD='...'
 4. `validate_feature`：在 feature worktree 执行验证命令。
 5. `commit_feature`：执行 `git add -u`；若存在 staged diff，提交 `chore: close change <id>`；若无 staged diff，跳过提交。
 6. `push_feature`：推送当前 feature 分支到 `origin`。
-7. `merge_main`：在 main worktree 执行 `git merge --no-ff <feature-branch> -m "merge: bring change <id> into main"`。
+7. `merge_main`：重新 fetch 并确认 main 仍等于预检记录且 worktree 干净，再执行 `git merge --no-ff <feature-branch> -m "merge: bring change <id> into main"`。
 8. `validate_main`：在 main worktree 执行验证命令。
-9. `push_main`：推送 main 到 origin。
-10. `cleanup_local_feature`：删除 feature worktree 和本地 feature 分支。
+9. `push_main`：重新验证 merge 第一父提交、main HEAD、`origin/main` 和 worktree 状态后，推送 main 到 origin。
+10. `cleanup_local_feature`：确认 feature worktree/index 严格干净，仅清除允许的 `.codegraph/` 状态，再删除 feature worktree 和本地 feature 分支。
 
 脚本输出必须标明当前阶段。成功时输出摘要：
 
@@ -195,15 +205,19 @@ PWC_CLOSE_ITERATION_VALIDATE_CMD='...'
 
 ### 10.3 main 验证失败
 
-main 合并成功但验证失败时：
+main 合并成功但验证失败时，只有同时满足以下条件才自动回滚：
 
-- 将 main worktree 回滚到合并前提交。
+- main HEAD 仍是脚本创建的 merge commit。
+- `origin/main` 仍等于 `expected_main_head`。
+- main worktree 不存在 tracked、staged、unstaged 或 untracked 变化。
+
+条件全部满足时，将 main worktree 回滚到 `expected_main_head`。
 - 不推送 main。
 - 保留 feature worktree 和本地 feature 分支。
 - 保留已推送的远端 feature 分支。
 - 输出验证失败命令和后续修复建议。
 
-回滚只作用于预检时已确认干净的 main worktree，并且只撤销脚本刚创建、尚未推送的 main merge commit；脚本不得对 feature worktree 或远端执行破坏性操作。
+任一条件不满足时拒绝自动回滚，保留全部现场并输出人工恢复指引。脚本不得根据 merge 涉及的路径推断脏文件归属，也不得对 feature worktree 或远端执行破坏性操作。
 
 ### 10.4 main 推送失败
 
@@ -252,6 +266,11 @@ main 验证通过但推送失败时：
 2. 意外 untracked 文件：脚本中止，不提交、不推送、不碰 main。
 3. `main != origin/main`：脚本中止，不合并。
 4. main 验证失败：用验证命令在 main 上返回失败，确认本地 main 回滚到合并前提交，`origin/main` 未变化，feature worktree 保留。
+5. feature push 后 tracked 文件被修改：确认 cleanup 拒绝删除 feature worktree 和本地分支，并保留脏文件。
+6. feature push 期间本地 main 前移：确认 merge 前中止，且不把并发 main commit 推送到远端。
+7. main 验证失败且产生 tracked 或 untracked 变化：确认拒绝自动回滚并保留现场；无副作用失败仍可安全回滚。
+8. 自定义验证命令启用时存在 staged trailing whitespace：确认 feature 验证失败且不提交。
+9. PRD、spec、plan 或 review 精确路由缺失：确认文档门禁失败。
 
 测试脚本不需要覆盖完整 npm/cargo/Tauri 构建；那些命令由真实收口流程执行。
 

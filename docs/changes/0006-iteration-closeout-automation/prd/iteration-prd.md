@@ -2,7 +2,7 @@
 
 ## 1. 文档状态与定位
 
-- 状态：待用户审阅
+- 状态：已确认
 - 日期：2026-07-14
 - 父迭代：[Change 0005：AI资讯插件与 README 更新](../../0005-ai-news-plugin-and-readme-refresh/README.md)
 - 需求基线：Change 0003 全量产品需求基线 + Change 0004/0005 增量产品需求

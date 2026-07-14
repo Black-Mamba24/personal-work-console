@@ -45,7 +45,7 @@
 - Produces: shell functions inside script: `fail(stage, message)`, `parse_context()`, `ensure_feature_status()`, `ensure_main_ready()`, `ensure_change_docs()`.
 - Produces: test helpers inside `scripts/close-iteration.test.sh`: `make_repo()`, `make_feature_worktree()`, `write_change_docs(change_id)`, `run_close(worktree, expected_status)`.
 
-- [ ] **Step 1: Write failing preflight tests**
+- [x] **Step 1: Write failing preflight tests**
 
 Add `scripts/close-iteration.test.sh` with these tests first:
 
@@ -171,7 +171,7 @@ test_rejects_missing_change_docs
 echo "close-iteration preflight tests passed"
 ```
 
-- [ ] **Step 2: Run the test and confirm it fails because the script is missing**
+- [x] **Step 2: Run the test and confirm it fails because the script is missing**
 
 Run:
 
@@ -181,7 +181,7 @@ bash scripts/close-iteration.test.sh
 
 Expected: `FAIL` caused by `scripts/close-iteration.sh` not existing or not executable.
 
-- [ ] **Step 3: Implement the minimal script with preflight and docs gates**
+- [x] **Step 3: Implement the minimal script with preflight and docs gates**
 
 Create `scripts/close-iteration.sh` with executable mode. The first implementation should stop after docs gate with a clear success line so preflight tests can pass.
 
@@ -289,7 +289,7 @@ main() {
 main "$@"
 ```
 
-- [ ] **Step 4: Make the script executable**
+- [x] **Step 4: Make the script executable**
 
 Run:
 
@@ -299,7 +299,7 @@ chmod +x scripts/close-iteration.sh scripts/close-iteration.test.sh
 
 Expected: no output.
 
-- [ ] **Step 5: Run preflight tests**
+- [x] **Step 5: Run preflight tests**
 
 Run:
 
@@ -313,7 +313,7 @@ Expected:
 close-iteration preflight tests passed
 ```
 
-- [ ] **Step 6: Commit Task 1**
+- [x] **Step 6: Commit Task 1**
 
 Run:
 
@@ -332,7 +332,7 @@ git commit -m "test: cover close iteration preflight gates"
 - Consumes: Task 1 script functions and test helpers.
 - Produces: `run_validation(root)`, `commit_feature()`, `push_feature()`, `merge_main()`, `push_main()`, `cleanup_local_feature()`, `summary()`.
 
-- [ ] **Step 1: Add the full success-path test**
+- [x] **Step 1: Add the full success-path test**
 
 Append this test before the final `echo` in `scripts/close-iteration.test.sh`, and call it after the preflight tests:
 
@@ -367,7 +367,7 @@ test_rejects_missing_change_docs
 test_successful_closeout_pushes_main_and_cleans_local_feature
 ```
 
-- [ ] **Step 2: Run test and verify the new success test fails**
+- [x] **Step 2: Run test and verify the new success test fails**
 
 Run:
 
@@ -377,7 +377,7 @@ bash scripts/close-iteration.test.sh
 
 Expected: failure because `push_main` and cleanup are not implemented yet.
 
-- [ ] **Step 3: Add validation, feature commit/push, merge, push, cleanup**
+- [x] **Step 3: Add validation, feature commit/push, merge, push, cleanup**
 
 Extend `scripts/close-iteration.sh` with these functions and call them after `ensure_change_docs`:
 
@@ -469,7 +469,7 @@ main() {
 }
 ```
 
-- [ ] **Step 4: Run full shell test**
+- [x] **Step 4: Run full shell test**
 
 Run:
 
@@ -495,7 +495,7 @@ Then rerun and expect:
 close-iteration tests passed
 ```
 
-- [ ] **Step 5: Commit Task 2**
+- [x] **Step 5: Commit Task 2**
 
 Run:
 
@@ -514,7 +514,7 @@ git commit -m "feat: close iteration through main push"
 - Consumes: `main_before_merge` from `merge_main()`.
 - Produces: `rollback_main_merge()` used only when `validate_main` fails after a successful merge.
 
-- [ ] **Step 1: Add failing rollback test**
+- [x] **Step 1: Add failing rollback test**
 
 Append this test before the final echo and call it after the success-path test:
 
@@ -552,7 +552,7 @@ SH
 }
 ```
 
-- [ ] **Step 2: Run test and verify rollback test fails**
+- [x] **Step 2: Run test and verify rollback test fails**
 
 Run:
 
@@ -562,7 +562,7 @@ bash scripts/close-iteration.test.sh
 
 Expected: failure because `validate_main` exits without rolling back.
 
-- [ ] **Step 3: Implement rollback on main validation failure**
+- [x] **Step 3: Implement rollback on main validation failure**
 
 Add this function:
 
@@ -588,7 +588,7 @@ validate_main() {
 }
 ```
 
-- [ ] **Step 4: Run shell tests**
+- [x] **Step 4: Run shell tests**
 
 Run:
 
@@ -602,7 +602,7 @@ Expected:
 close-iteration tests passed
 ```
 
-- [ ] **Step 5: Commit Task 3**
+- [x] **Step 5: Commit Task 3**
 
 Run:
 
@@ -624,7 +624,7 @@ git commit -m "fix: roll back main when closeout validation fails"
 - Consumes: script behavior from Tasks 1-3.
 - Produces: user-facing manual command docs and Codex semantic trigger rule.
 
-- [ ] **Step 1: Update README with manual closeout instructions**
+- [x] **Step 1: Update README with manual closeout instructions**
 
 Add a section after “常用命令”:
 
@@ -642,7 +642,7 @@ scripts/close-iteration.sh
 脚本不会自动 pull/rebase `main`，不会删除远端 feature 分支，也不会安装或发布 App。任一门禁失败时，脚本会停在可恢复状态并打印失败阶段。
 ````
 
-- [ ] **Step 2: Update AGENTS file routing**
+- [x] **Step 2: Update AGENTS file routing**
 
 In `AGENTS.md` “文件路由”, add Change 0006 entries after Change 0005:
 
@@ -652,7 +652,7 @@ In `AGENTS.md` “文件路由”, add Change 0006 entries after Change 0005:
 - `docs/changes/0006-iteration-closeout-automation/superpowers/plans/iteration-closeout-automation.md`：Change 0006 实施计划；按任务逐步执行，历史任务不得重做。
 ```
 
-- [ ] **Step 3: Add AGENTS semantic trigger rule**
+- [x] **Step 3: Add AGENTS semantic trigger rule**
 
 Add a new section before “实现指导”:
 
@@ -676,7 +676,7 @@ scripts/close-iteration.sh
 - 不包含当前迭代合并意图的状态闲聊。
 ````
 
-- [ ] **Step 4: Update docs index with plan link**
+- [x] **Step 4: Update docs index with plan link**
 
 In `docs/README.md`, change Change 0006 current reference paragraph to include plan:
 
@@ -684,7 +684,7 @@ In `docs/README.md`, change Change 0006 current reference paragraph to include p
 Change 0006 已形成相对父迭代的[增量产品需求](changes/0006-iteration-closeout-automation/prd/iteration-prd.md)、[已批准技术规格](changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md)与[实施计划](changes/0006-iteration-closeout-automation/superpowers/plans/iteration-closeout-automation.md)，用于把迭代验收后的 feature 提交、合并 `main`、验证、推送和本地清理流程收敛为脚本。实现完成前不得将该 change 标记为已实现。
 ```
 
-- [ ] **Step 5: Verify docs contain the required strings**
+- [x] **Step 5: Verify docs contain the required strings**
 
 Run:
 
@@ -694,7 +694,7 @@ rg -n "scripts/close-iteration.sh|迭代收口自动化|0006-iteration-closeout-
 
 Expected: matches in all three files.
 
-- [ ] **Step 6: Commit Task 4**
+- [x] **Step 6: Commit Task 4**
 
 Run:
 
@@ -703,7 +703,7 @@ git add README.md AGENTS.md docs/README.md
 git commit -m "docs: document iteration closeout automation"
 ```
 
-- [ ] **Step 7: Mark spec as approved in current change docs**
+- [x] **Step 7: Mark spec as approved in current change docs**
 
 In `docs/changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md`, update:
 
@@ -734,7 +734,7 @@ git commit -m "docs: mark change 0006 spec approved"
 - Consumes: completed script, tests, README, AGENTS, docs index.
 - Produces: acceptance review record and updated change README status.
 
-- [ ] **Step 1: Run script syntax checks**
+- [x] **Step 1: Run script syntax checks**
 
 Run:
 
@@ -745,7 +745,7 @@ bash -n scripts/close-iteration.test.sh
 
 Expected: both commands exit 0.
 
-- [ ] **Step 2: Run shell test suite**
+- [x] **Step 2: Run shell test suite**
 
 Run:
 
@@ -759,7 +759,7 @@ Expected:
 close-iteration tests passed
 ```
 
-- [ ] **Step 3: Run repository diff check**
+- [x] **Step 3: Run repository diff check**
 
 Run:
 
@@ -769,7 +769,7 @@ git diff --check
 
 Expected: no output and exit 0.
 
-- [ ] **Step 4: Confirm app code was not touched**
+- [x] **Step 4: Confirm app code was not touched**
 
 Run:
 
@@ -792,7 +792,7 @@ scripts/close-iteration.sh
 scripts/close-iteration.test.sh
 ```
 
-- [ ] **Step 5: Write acceptance review**
+- [x] **Step 5: Write acceptance review**
 
 Create `docs/changes/0006-iteration-closeout-automation/superpowers/reviews/iteration-closeout-automation-acceptance.md`:
 
@@ -835,7 +835,7 @@ Create `docs/changes/0006-iteration-closeout-automation/superpowers/reviews/iter
 - 语义触发依赖 Codex 遵守 `AGENTS.md`，不是 Git 自身强制机制。
 ```
 
-- [ ] **Step 6: Update Change README status**
+- [x] **Step 6: Update Change README status**
 
 In `docs/changes/0006-iteration-closeout-automation/README.md`, update status and SDD links:
 
@@ -850,7 +850,7 @@ Add the plan and review links under “当前 SDD 产物”:
 - [迭代收口自动化验收记录](superpowers/reviews/iteration-closeout-automation-acceptance.md)
 ```
 
-- [ ] **Step 7: Commit Task 5**
+- [x] **Step 7: Commit Task 5**
 
 Run:
 
@@ -859,7 +859,7 @@ git add docs/changes/0006-iteration-closeout-automation README.md AGENTS.md docs
 git commit -m "docs: record change 0006 verification"
 ```
 
-- [ ] **Step 8: Report ready for user acceptance**
+- [x] **Step 8: Report ready for user acceptance**
 
 Report:
 
