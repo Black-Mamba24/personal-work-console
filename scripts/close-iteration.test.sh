@@ -167,11 +167,49 @@ SH
   git -C "$TMP_ROOT/main" ls-remote --heads origin codex/0006-test-change | grep -q "codex/0006-test-change" || fail "remote feature branch should remain"
 }
 
+test_main_validation_failure_refuses_rollback_after_main_advances() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  local main_before
+  main_before="$(git -C "$TMP_ROOT/main" rev-parse main)"
+  cat >"$TMP_ROOT/validate-main-advances.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$(pwd)" in
+  */main)
+    printf "validation advanced main\n" >"$PWD/validation-advance.txt"
+    git add validation-advance.txt
+    git commit -m "validation advances main" >/dev/null
+    exit 7
+    ;;
+  *) exit 0 ;;
+esac
+SH
+  chmod +x "$TMP_ROOT/validate-main-advances.sh"
+  set +e
+  local output
+  output="$(cd "$TMP_ROOT/feature" && PWC_CLOSE_ITERATION_VALIDATE_CMD="$TMP_ROOT/validate-main-advances.sh" "$SCRIPT_UNDER_TEST" 2>&1)"
+  local status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "expected closeout to fail on main validation"
+  assert_contains "$output" "rollback_main_merge"
+  assert_contains "$output" "手动"
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse main)" != "$main_before" ]] || fail "local main should remain at the advanced commit"
+  git -C "$TMP_ROOT/main" log --oneline -1 | grep -q "validation advances main" || fail "advanced local main commit should remain"
+  git -C "$TMP_ROOT/main" fetch origin main >/dev/null
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" == "$main_before" ]] || fail "origin/main should remain unchanged"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain for repair"
+}
+
 test_rejects_invalid_branch
 test_rejects_untracked_files_except_codegraph
 test_rejects_main_not_equal_origin_main
 test_rejects_missing_change_docs
 test_successful_closeout_pushes_main_and_cleans_local_feature
 test_main_validation_failure_rolls_back_local_main_only
+test_main_validation_failure_refuses_rollback_after_main_advances
 
 echo "close-iteration tests passed"

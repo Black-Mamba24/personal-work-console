@@ -6,6 +6,7 @@ feature_branch=""
 change_id=""
 feature_root=""
 main_root=""
+main_merge_commit_full=""
 
 fail() {
   local failing_stage="$1"
@@ -130,15 +131,22 @@ merge_main() {
   log_stage "merge_main"
   main_before_merge="$(git -C "$main_root" rev-parse HEAD)"
   git -C "$main_root" merge --no-ff "$feature_branch" -m "merge: bring change $change_id into main" || fail "$stage" "main 合并失败，请在 main worktree 处理冲突。"
+  main_merge_commit_full="$(git -C "$main_root" rev-parse HEAD)"
   main_merge_commit="$(git -C "$main_root" rev-parse --short HEAD)"
 }
 
 rollback_main_merge() {
   log_stage "rollback_main_merge"
-  if [[ -n "${main_before_merge:-}" ]]; then
-    git -C "$main_root" reset --hard "$main_before_merge"
-    echo "已回滚本地 main 到合并前提交：$main_before_merge"
+  [[ -n "${main_before_merge:-}" && -n "${main_merge_commit_full:-}" ]] || fail "$stage" "缺少合并提交状态，已拒绝自动回滚，请手动恢复 main。"
+  local current_main origin_main
+  current_main="$(git -C "$main_root" rev-parse HEAD)" || fail "$stage" "无法确认本地 main 当前提交，已拒绝自动回滚，请手动恢复 main。"
+  git -C "$main_root" fetch origin main >/dev/null || fail "$stage" "无法确认 origin/main 当前提交，已拒绝自动回滚，请手动恢复 main。"
+  origin_main="$(git -C "$main_root" rev-parse origin/main)" || fail "$stage" "无法确认 origin/main 当前提交，已拒绝自动回滚，请手动恢复 main。"
+  if [[ "$current_main" != "$main_merge_commit_full" || "$origin_main" != "$main_before_merge" ]]; then
+    fail "$stage" "自动回滚条件不满足：本地 main 或 origin/main 已变化，已拒绝 reset --hard，请手动恢复 main。"
   fi
+  git -C "$main_root" reset --hard "$main_before_merge"
+  echo "已回滚本地 main 到合并前提交：$main_before_merge"
 }
 
 validate_main() {
