@@ -3,7 +3,7 @@
 ## 1. 文档状态
 
 - Change ID：`0006-iteration-closeout-automation`
-- 状态：待用户审阅
+- 状态：已批准
 - 日期：2026-07-14
 - 产品参考：[Change 0006 增量产品需求](../../prd/iteration-prd.md)
 

@@ -2,7 +2,7 @@
 
 - Change ID：`0006-iteration-closeout-automation`
 - 父迭代：[Change 0005：AI资讯插件与 README 更新](../0005-ai-news-plugin-and-readme-refresh/README.md)
-- 状态：需求与技术方案待用户审阅
+- 状态：技术规格已批准，实施进行中
 - 类型：研发流程、Git 收口脚本、文档规则
 
 ## 目标

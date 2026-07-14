@@ -23,7 +23,7 @@ PRD 用于表达产品需求，不直接指导 Codex 编写代码。“增量”
    - 状态：已实现；2026-07-14 用户验收通过，证据见[验收记录](changes/0005-ai-news-plugin-and-readme-refresh/superpowers/reviews/ai-news-plugin-and-readme-refresh-acceptance.md)
 6. [Change 0006：迭代收口自动化](changes/0006-iteration-closeout-automation/README.md)
    - 父迭代：`0005-ai-news-plugin-and-readme-refresh`
-   - 状态：需求与技术方案待用户审阅
+   - 状态：技术规格已批准，实施进行中
 
 ## 当前产品需求参考
 
