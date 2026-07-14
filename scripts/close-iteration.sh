@@ -136,7 +136,7 @@ merge_main() {
 rollback_main_merge() {
   log_stage "rollback_main_merge"
   if [[ -n "${main_before_merge:-}" ]]; then
-    git -C "$main_root" reset --merge "$main_before_merge"
+    git -C "$main_root" reset --hard "$main_before_merge"
     echo "已回滚本地 main 到合并前提交：$main_before_merge"
   fi
 }

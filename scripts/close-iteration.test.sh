@@ -144,7 +144,10 @@ test_main_validation_failure_rolls_back_local_main_only() {
 #!/usr/bin/env bash
 set -euo pipefail
 case "$(pwd)" in
-  */main) exit 7 ;;
+  */main)
+    printf "validation mutation\n" >"$PWD/feature.txt"
+    exit 7
+    ;;
   *) exit 0 ;;
 esac
 SH
