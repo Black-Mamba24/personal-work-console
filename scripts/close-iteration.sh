@@ -133,9 +133,20 @@ merge_main() {
   main_merge_commit="$(git -C "$main_root" rev-parse --short HEAD)"
 }
 
+rollback_main_merge() {
+  log_stage "rollback_main_merge"
+  if [[ -n "${main_before_merge:-}" ]]; then
+    git -C "$main_root" reset --merge "$main_before_merge"
+    echo "已回滚本地 main 到合并前提交：$main_before_merge"
+  fi
+}
+
 validate_main() {
   log_stage "validate_main"
-  run_validation "$main_root" || fail "$stage" "main 验证失败。"
+  if ! run_validation "$main_root"; then
+    rollback_main_merge
+    fail "$stage" "main 验证失败，已回滚本地未推送的 main 合并；feature 分支现场已保留。"
+  fi
 }
 
 push_main() {
