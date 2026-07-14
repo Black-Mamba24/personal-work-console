@@ -2,7 +2,7 @@
 
 - Change ID：`0006-iteration-closeout-automation`
 - 父迭代：[Change 0005：AI资讯插件与 README 更新](../0005-ai-news-plugin-and-readme-refresh/README.md)
-- 状态：技术规格已批准，实施进行中
+- 状态：实现完成，待用户验收
 - 类型：研发流程、Git 收口脚本、文档规则
 
 ## 目标
@@ -39,5 +39,7 @@
 当前 SDD 产物：
 
 - [迭代收口自动化技术规格](superpowers/specs/iteration-closeout-automation.md)
+- [迭代收口自动化实施计划](superpowers/plans/iteration-closeout-automation.md)
+- [迭代收口自动化验收记录](superpowers/reviews/iteration-closeout-automation-acceptance.md)
 
-技术规格已批准，实施进行中。
+实现完成，待用户验收。
