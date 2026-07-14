@@ -40,4 +40,4 @@
 
 - [迭代收口自动化技术规格](superpowers/specs/iteration-closeout-automation.md)
 
-技术规格尚待用户审阅确认；确认前不得开始代码实现。
+技术规格已批准，实施进行中。
