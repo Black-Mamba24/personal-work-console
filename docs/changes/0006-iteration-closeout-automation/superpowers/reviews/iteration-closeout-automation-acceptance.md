@@ -37,5 +37,5 @@
 
 ## Reviewer 修复复核
 
-- 恢复 `.superpowers/sdd/task-3-report.md` 与 `main` 一致，未将任何 `.superpowers` 文件加入本次提交。
+- 恢复 `.superpowers/sdd/task-3-report.md` 与 `main` 一致，未将任何 `.superpowers/sdd/*` 草稿文件加入本次提交。
 - 重新执行 `git diff --name-only main...HEAD` 后，变更文件仅限本 change 要求的文档、脚本和仓库级说明文件；不包含 `.superpowers/sdd/task-3-report.md`。
