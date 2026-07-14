@@ -138,13 +138,20 @@ merge_main() {
 rollback_main_merge() {
   log_stage "rollback_main_merge"
   [[ -n "${main_before_merge:-}" && -n "${main_merge_commit_full:-}" ]] || fail "$stage" "缺少合并提交状态，已拒绝自动回滚，请手动恢复 main。"
-  local current_main origin_main
+  local current_main origin_main merge_changed_paths dirty_path
   current_main="$(git -C "$main_root" rev-parse HEAD)" || fail "$stage" "无法确认本地 main 当前提交，已拒绝自动回滚，请手动恢复 main。"
   git -C "$main_root" fetch origin main >/dev/null || fail "$stage" "无法确认 origin/main 当前提交，已拒绝自动回滚，请手动恢复 main。"
   origin_main="$(git -C "$main_root" rev-parse origin/main)" || fail "$stage" "无法确认 origin/main 当前提交，已拒绝自动回滚，请手动恢复 main。"
   if [[ "$current_main" != "$main_merge_commit_full" || "$origin_main" != "$main_before_merge" ]]; then
     fail "$stage" "自动回滚条件不满足：本地 main 或 origin/main 已变化，已拒绝 reset --hard，请手动恢复 main。"
   fi
+  merge_changed_paths="$(git -C "$main_root" diff --name-only "$main_merge_commit_full^1" "$main_merge_commit_full")"
+  while IFS= read -r dirty_path; do
+    [[ -z "$dirty_path" ]] && continue
+    if ! printf '%s\n' "$merge_changed_paths" | grep -Fqx -- "$dirty_path"; then
+      fail "$stage" "自动回滚条件不满足：main worktree 存在合并范围外的已跟踪修改：${dirty_path}，已拒绝 reset --hard，请手动恢复 main。"
+    fi
+  done <<< "$(git -C "$main_root" diff --name-only HEAD)"
   git -C "$main_root" reset --hard "$main_before_merge"
   echo "已回滚本地 main 到合并前提交：$main_before_merge"
 }

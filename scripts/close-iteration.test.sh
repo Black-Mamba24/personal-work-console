@@ -204,6 +204,39 @@ SH
   [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain for repair"
 }
 
+test_main_validation_failure_refuses_rollback_with_unrelated_dirty_path() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  cat >"$TMP_ROOT/validate-main-dirties-readme.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$(pwd)" in
+  */main)
+    printf "validation mutation\n" >>"$PWD/README.md"
+    exit 7
+    ;;
+  *) exit 0 ;;
+esac
+SH
+  chmod +x "$TMP_ROOT/validate-main-dirties-readme.sh"
+  set +e
+  local output
+  output="$(cd "$TMP_ROOT/feature" && PWC_CLOSE_ITERATION_VALIDATE_CMD="$TMP_ROOT/validate-main-dirties-readme.sh" "$SCRIPT_UNDER_TEST" 2>&1)"
+  local status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "expected closeout to fail on main validation"
+  assert_contains "$output" "rollback_main_merge"
+  assert_contains "$output" "手动"
+  git -C "$TMP_ROOT/main" log --oneline -1 | grep -q "merge: bring change 0006 into main" || fail "local main should remain at the merge commit"
+  git -C "$TMP_ROOT/main" diff -- README.md | grep -q "validation mutation" || fail "unrelated README.md mutation should remain for manual recovery"
+  git -C "$TMP_ROOT/main" fetch origin main >/dev/null
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" != "$(git -C "$TMP_ROOT/main" rev-parse main)" ]] || fail "origin/main should remain unchanged"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain for repair"
+}
+
 test_rejects_invalid_branch
 test_rejects_untracked_files_except_codegraph
 test_rejects_main_not_equal_origin_main
@@ -211,5 +244,6 @@ test_rejects_missing_change_docs
 test_successful_closeout_pushes_main_and_cleans_local_feature
 test_main_validation_failure_rolls_back_local_main_only
 test_main_validation_failure_refuses_rollback_after_main_advances
+test_main_validation_failure_refuses_rollback_with_unrelated_dirty_path
 
 echo "close-iteration tests passed"
