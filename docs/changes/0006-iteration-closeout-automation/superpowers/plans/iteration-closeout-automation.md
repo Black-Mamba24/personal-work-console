@@ -617,6 +617,8 @@ git commit -m "fix: roll back main when closeout validation fails"
 - Modify: `README.md`
 - Modify: `AGENTS.md`
 - Modify: `docs/README.md`
+- Modify: `docs/changes/0006-iteration-closeout-automation/README.md`
+- Modify: `docs/changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md`
 
 **Interfaces:**
 - Consumes: script behavior from Tasks 1-3.
@@ -699,6 +701,27 @@ Run:
 ```bash
 git add README.md AGENTS.md docs/README.md
 git commit -m "docs: document iteration closeout automation"
+```
+
+- [ ] **Step 7: Mark spec as approved in current change docs**
+
+In `docs/changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md`, update:
+
+```markdown
+- 状态：已批准
+```
+
+In `docs/changes/0006-iteration-closeout-automation/README.md`, update:
+
+```markdown
+- 状态：技术规格已批准，实施进行中
+```
+
+Commit the status sync if it was not included in Step 6:
+
+```bash
+git add docs/changes/0006-iteration-closeout-automation/README.md docs/changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md
+git commit -m "docs: mark change 0006 spec approved"
 ```
 
 ### Task 5: Final Verification and Acceptance Review
