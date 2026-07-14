@@ -111,9 +111,29 @@ test_rejects_missing_change_docs() {
   assert_contains "$output" "docs/changes/0006-"
 }
 
+test_successful_closeout_pushes_main_and_cleans_local_feature() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 0)"
+  assert_contains "$output" "push_main"
+  assert_contains "$output" "cleanup_local_feature"
+  git -C "$TMP_ROOT/main" fetch origin main >/dev/null
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse main)" == "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" ]] || fail "main and origin/main should match"
+  git -C "$TMP_ROOT/main" log --oneline -1 | grep -q "merge: bring change 0006 into main" || fail "missing merge commit"
+  git -C "$TMP_ROOT/main" ls-tree -r --name-only origin/main | grep -q "feature.txt" || fail "feature file was not pushed to origin/main"
+  [[ ! -d "$TMP_ROOT/feature" ]] || fail "feature worktree should be removed"
+  git -C "$TMP_ROOT/main" show-ref --verify --quiet refs/heads/codex/0006-test-change && fail "local feature branch should be deleted"
+  git -C "$TMP_ROOT/main" ls-remote --heads origin codex/0006-test-change | grep -q "codex/0006-test-change" || fail "remote feature branch should be retained"
+}
+
 test_rejects_invalid_branch
 test_rejects_untracked_files_except_codegraph
 test_rejects_main_not_equal_origin_main
 test_rejects_missing_change_docs
+test_successful_closeout_pushes_main_and_cleans_local_feature
 
-echo "close-iteration preflight tests passed"
+echo "close-iteration tests passed"

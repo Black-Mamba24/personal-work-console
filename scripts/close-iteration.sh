@@ -90,12 +90,86 @@ ensure_change_docs() {
   grep -q "$change_id" "$feature_root/AGENTS.md" || fail "$stage" "AGENTS.md 未引用 $change_id。"
 }
 
+run_validation() {
+  local root="$1"
+  if [[ -n "${PWC_CLOSE_ITERATION_VALIDATE_CMD:-}" ]]; then
+    (cd "$root" && bash -c "$PWC_CLOSE_ITERATION_VALIDATE_CMD")
+    return
+  fi
+  git -C "$root" diff --check
+  (cd "$root" && npm run test --workspaces --if-present)
+  (cd "$root" && npm run build --workspace apps/desktop)
+  (cd "$root" && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check)
+  (cd "$root" && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml)
+  (cd "$root" && npm run tauri -- build)
+}
+
+validate_feature() {
+  log_stage "validate_feature"
+  run_validation "$feature_root" || fail "$stage" "feature 验证失败。"
+}
+
+commit_feature() {
+  log_stage "commit_feature"
+  git -C "$feature_root" add -u
+  if git -C "$feature_root" diff --cached --quiet; then
+    feature_commit="skipped"
+    echo "没有 staged 变更，跳过 feature commit。"
+    return
+  fi
+  git -C "$feature_root" commit -m "chore: close change $change_id"
+  feature_commit="$(git -C "$feature_root" rev-parse --short HEAD)"
+}
+
+push_feature() {
+  log_stage "push_feature"
+  git -C "$feature_root" push -u origin "$feature_branch"
+}
+
+merge_main() {
+  log_stage "merge_main"
+  main_before_merge="$(git -C "$main_root" rev-parse HEAD)"
+  git -C "$main_root" merge --no-ff "$feature_branch" -m "merge: bring change $change_id into main" || fail "$stage" "main 合并失败，请在 main worktree 处理冲突。"
+  main_merge_commit="$(git -C "$main_root" rev-parse --short HEAD)"
+}
+
+validate_main() {
+  log_stage "validate_main"
+  run_validation "$main_root" || fail "$stage" "main 验证失败。"
+}
+
+push_main() {
+  log_stage "push_main"
+  git -C "$main_root" push origin main
+}
+
+cleanup_local_feature() {
+  log_stage "cleanup_local_feature"
+  git -C "$main_root" worktree remove "$feature_root"
+  git -C "$main_root" branch -d "$feature_branch"
+}
+
+summary() {
+  echo "close iteration complete"
+  echo "change_id=$change_id"
+  echo "feature_branch=$feature_branch"
+  echo "feature_commit=${feature_commit:-unknown}"
+  echo "main_merge_commit=${main_merge_commit:-unknown}"
+}
+
 main() {
   parse_context
   ensure_feature_status
   ensure_main_ready
   ensure_change_docs
-  echo "preflight complete for change $change_id"
+  validate_feature
+  commit_feature
+  push_feature
+  merge_main
+  validate_main
+  push_main
+  cleanup_local_feature
+  summary
 }
 
 main "$@"
