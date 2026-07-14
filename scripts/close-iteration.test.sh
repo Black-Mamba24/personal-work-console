@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCRIPT_UNDER_TEST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/close-iteration.sh"
+TMP_ROOT=""
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+assert_contains() {
+  local haystack="$1"
+  local needle="$2"
+  [[ "$haystack" == *"$needle"* ]] || fail "expected output to contain: $needle"
+}
+
+make_repo() {
+  TMP_ROOT="$(mktemp -d)"
+  git init --bare "$TMP_ROOT/origin.git" >/dev/null
+  git clone "$TMP_ROOT/origin.git" "$TMP_ROOT/main" >/dev/null 2>&1
+  git -C "$TMP_ROOT/main" config user.name "Close Iteration Test"
+  git -C "$TMP_ROOT/main" config user.email "close-iteration@example.test"
+  printf "root\n" >"$TMP_ROOT/main/README.md"
+  git -C "$TMP_ROOT/main" add README.md
+  git -C "$TMP_ROOT/main" commit -m "initial main" >/dev/null
+  git -C "$TMP_ROOT/main" branch -M main
+  git -C "$TMP_ROOT/main" push -u origin main >/dev/null 2>&1
+}
+
+make_feature_worktree() {
+  local branch="$1"
+  git -C "$TMP_ROOT/main" worktree add "$TMP_ROOT/feature" -b "$branch" >/dev/null
+  git -C "$TMP_ROOT/feature" config user.name "Close Iteration Test"
+  git -C "$TMP_ROOT/feature" config user.email "close-iteration@example.test"
+}
+
+write_change_docs() {
+  local change_id="$1"
+  local change_dir="$TMP_ROOT/feature/docs/changes/${change_id}-test-change"
+  mkdir -p "$change_dir/prd" "$change_dir/superpowers/specs" "$change_dir/superpowers/plans" "$change_dir/superpowers/reviews"
+  printf "# Change %s\n" "$change_id" >"$change_dir/README.md"
+  printf "# PRD %s\n" "$change_id" >"$change_dir/prd/iteration-prd.md"
+  printf "# Spec %s\n" "$change_id" >"$change_dir/superpowers/specs/test.md"
+  printf "# Plan %s\n" "$change_id" >"$change_dir/superpowers/plans/test.md"
+  printf "# Review %s\n" "$change_id" >"$change_dir/superpowers/reviews/test.md"
+  mkdir -p "$TMP_ROOT/feature/docs"
+  printf "Change %s\n" "$change_id" >"$TMP_ROOT/feature/docs/README.md"
+  printf "Change %s\n" "$change_id" >"$TMP_ROOT/feature/AGENTS.md"
+}
+
+run_close() {
+  local cwd="$1"
+  local expected="$2"
+  set +e
+  local output
+  output="$(cd "$cwd" && PWC_CLOSE_ITERATION_VALIDATE_CMD=true "$SCRIPT_UNDER_TEST" 2>&1)"
+  local status=$?
+  set -e
+  [[ "$status" -eq "$expected" ]] || {
+    echo "$output" >&2
+    fail "expected status $expected but got $status"
+  }
+  printf "%s" "$output"
+}
+
+test_rejects_invalid_branch() {
+  make_repo
+  make_feature_worktree "feature/not-closeable"
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "preflight_feature"
+  assert_contains "$output" "codex/<四位 Change ID>-<slug>"
+}
+
+test_rejects_untracked_files_except_codegraph() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  git -C "$TMP_ROOT/feature" add docs AGENTS.md
+  mkdir -p "$TMP_ROOT/feature/.codegraph"
+  printf "index\n" >"$TMP_ROOT/feature/.codegraph/cache"
+  printf "unexpected\n" >"$TMP_ROOT/feature/untracked.txt"
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "preflight_feature"
+  assert_contains "$output" "untracked.txt"
+}
+
+test_rejects_main_not_equal_origin_main() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  git -C "$TMP_ROOT/feature" add docs AGENTS.md
+  printf "local main only\n" >"$TMP_ROOT/main/local-main.txt"
+  git -C "$TMP_ROOT/main" add local-main.txt
+  git -C "$TMP_ROOT/main" commit -m "local main ahead" >/dev/null
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "preflight_main"
+  assert_contains "$output" "main"
+  assert_contains "$output" "origin/main"
+}
+
+test_rejects_missing_change_docs() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  local output
+  output="$(run_close "$TMP_ROOT/feature" 1)"
+  assert_contains "$output" "check_docs"
+  assert_contains "$output" "docs/changes/0006-"
+}
+
+test_rejects_invalid_branch
+test_rejects_untracked_files_except_codegraph
+test_rejects_main_not_equal_origin_main
+test_rejects_missing_change_docs
+
+echo "close-iteration preflight tests passed"
