@@ -83,11 +83,12 @@
 
 ### 3.6 失败与回滚
 
-- 任一步失败都必须打印失败阶段、失败命令和下一步人工处理建议。
+- 任一步失败都必须打印失败阶段和可执行的下一步人工处理建议；验证失败还应标明失败的验证步骤。
 - 预检、文档门禁或 feature 验证失败：不提交、不推送、不碰 `main`。
 - feature 已推送但 `main` 合并后验证失败：回滚本地未推送的 `main` 合并，保留远端 feature 分支，不推送 `main`，不清理本地 feature worktree。
 - `main` 推送失败：保留本地 main 合并提交和 feature worktree，不自动重试、不自动 rebase。
 - 成功推送 `main` 后，删除本地 feature worktree 和本地 feature 分支，保留远端 feature 分支用于追溯。
+- 成功推送 `main` 后若本地清理失败，必须明确说明 `origin/main` 可能已包含合并提交，并保留本地现场供人工完成清理。
 
 ## 4. 非目标
 

@@ -181,6 +181,48 @@ test_custom_validation_still_rejects_staged_trailing_whitespace() {
   [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain after feature validation failure"
 }
 
+test_default_validation_stops_at_first_failure() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  local bin_dir validation_log main_before output status
+  bin_dir="$TMP_ROOT/default-validation-bin"
+  validation_log="$TMP_ROOT/default-validation.log"
+  main_before="$(git -C "$TMP_ROOT/main" rev-parse HEAD)"
+  mkdir -p "$bin_dir"
+  cat >"$bin_dir/npm" <<'SH'
+#!/usr/bin/env bash
+printf 'npm:%s\n' "$*" >>"$PWC_TEST_VALIDATION_LOG"
+case "$*" in
+  "run test --workspaces --if-present") exit 0 ;;
+  "run build --workspace apps/desktop") exit 17 ;;
+  "run tauri -- build") exit 0 ;;
+  *) exit 99 ;;
+esac
+SH
+  cat >"$bin_dir/cargo" <<'SH'
+#!/usr/bin/env bash
+printf 'cargo:%s\n' "$*" >>"$PWC_TEST_VALIDATION_LOG"
+exit 0
+SH
+  chmod +x "$bin_dir/npm" "$bin_dir/cargo"
+  set +e
+  output="$(cd "$TMP_ROOT/feature" && env -u PWC_CLOSE_ITERATION_VALIDATE_CMD PATH="$bin_dir:$PATH" PWC_TEST_VALIDATION_LOG="$validation_log" "$SCRIPT_UNDER_TEST" 2>&1)"
+  status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "default validation must fail when npm build fails"
+  assert_contains "$output" "validate_feature"
+  grep -Fqx "npm:run test --workspaces --if-present" "$validation_log" || fail "default validation should run npm test first"
+  grep -Fqx "npm:run build --workspace apps/desktop" "$validation_log" || fail "default validation should run npm build"
+  ! grep -q '^cargo:' "$validation_log" || fail "default validation must stop before cargo"
+  ! grep -Fq "npm:run tauri -- build" "$validation_log" || fail "default validation must stop before tauri build"
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse HEAD)" == "$main_before" ]] || fail "failed default validation must not merge main"
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" == "$main_before" ]] || fail "failed default validation must not push main"
+  [[ -d "$TMP_ROOT/feature" ]] || fail "feature worktree should remain after default validation failure"
+}
+
 test_successful_closeout_pushes_main_and_cleans_local_feature() {
   make_repo
   make_feature_worktree "codex/0006-test-change"
@@ -202,6 +244,48 @@ test_successful_closeout_pushes_main_and_cleans_local_feature() {
   [[ ! -d "$TMP_ROOT/feature" ]] || fail "feature worktree should be removed"
   git -C "$TMP_ROOT/main" show-ref --verify --quiet refs/heads/codex/0006-test-change && fail "local feature branch should be deleted"
   git -C "$TMP_ROOT/main" ls-remote --heads origin codex/0006-test-change | grep -q "codex/0006-test-change" || fail "remote feature branch should be retained"
+}
+
+test_push_main_uses_validated_merge_commit_sha() {
+  make_repo
+  make_feature_worktree "codex/0006-test-change"
+  write_change_docs "0006"
+  printf "feature change\n" >"$TMP_ROOT/feature/feature.txt"
+  git -C "$TMP_ROOT/feature" add feature.txt docs AGENTS.md
+  local bin_dir real_git output status pushed_ref pushed_sha
+  bin_dir="$TMP_ROOT/git-wrapper-bin"
+  real_git="$(command -v git)"
+  mkdir -p "$bin_dir"
+  cat >"$bin_dir/git" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "-C" && "${3:-}" == "push" && "${4:-}" == "origin" && ( "${5:-}" == "main" || "${5:-}" == *":refs/heads/main" ) ]]; then
+  printf '%s' "$5" >"$PWC_TEST_ROOT/observed-main-push-ref"
+  if [[ ! -e "$PWC_TEST_ROOT/main-advanced-during-push" ]]; then
+    touch "$PWC_TEST_ROOT/main-advanced-during-push"
+    printf 'concurrent local main\n' >"$2/concurrent-main.txt"
+    "$PWC_REAL_GIT" -C "$2" add concurrent-main.txt
+    "$PWC_REAL_GIT" -C "$2" commit -m "concurrent local main" >/dev/null
+  fi
+fi
+exec "$PWC_REAL_GIT" "$@"
+SH
+  chmod +x "$bin_dir/git"
+  set +e
+  output="$(cd "$TMP_ROOT/feature" && PATH="$bin_dir:$PATH" PWC_CLOSE_ITERATION_VALIDATE_CMD=true PWC_REAL_GIT="$real_git" PWC_TEST_ROOT="$TMP_ROOT" "$SCRIPT_UNDER_TEST" 2>&1)"
+  status=$?
+  set -e
+  [[ "$status" -eq 0 ]] || {
+    echo "$output" >&2
+    fail "closeout should succeed when local main advances during the main push command"
+  }
+  assert_contains "$output" "main_push_result=pushed"
+  pushed_ref="$(cat "$TMP_ROOT/observed-main-push-ref")"
+  [[ "$pushed_ref" == *":refs/heads/main" ]] || fail "main push must use an explicit destination ref"
+  pushed_sha="${pushed_ref%%:*}"
+  [[ "$(git -C "$TMP_ROOT/main" rev-parse origin/main)" == "$pushed_sha" ]] || fail "origin/main must receive the captured merge commit"
+  git -C "$TMP_ROOT/main" log --oneline -1 origin/main | grep -q "merge: bring change 0006 into main" || fail "origin/main must not receive the later local main commit"
+  git -C "$TMP_ROOT/main" log --oneline -1 main | grep -q "concurrent local main" || fail "test must advance local main before push"
 }
 
 test_refuses_cleanup_when_feature_becomes_dirty_after_push() {
@@ -435,7 +519,9 @@ test_rejects_missing_change_docs
 test_rejects_missing_agents_review_route
 test_rejects_missing_docs_readme_review_route
 test_custom_validation_still_rejects_staged_trailing_whitespace
+test_default_validation_stops_at_first_failure
 test_successful_closeout_pushes_main_and_cleans_local_feature
+test_push_main_uses_validated_merge_commit_sha
 test_refuses_cleanup_when_feature_becomes_dirty_after_push
 test_refuses_merge_when_main_advances_during_feature_push
 test_main_validation_failure_rolls_back_local_main_only

@@ -170,7 +170,7 @@ PWC_CLOSE_ITERATION_VALIDATE_CMD='...'
 6. `push_feature`：推送当前 feature 分支到 `origin`。
 7. `merge_main`：重新 fetch 并确认 main 仍等于预检记录且 worktree 干净，再执行 `git merge --no-ff <feature-branch> -m "merge: bring change <id> into main"`。
 8. `validate_main`：在 main worktree 执行验证命令。
-9. `push_main`：重新验证 merge 第一父提交、main HEAD、`origin/main` 和 worktree 状态后，推送 main 到 origin。
+9. `push_main`：重新验证 merge 第一父提交、main HEAD、`origin/main` 和 worktree 状态后，将已验证的 `main_merge_commit_full` 推送到 `refs/heads/main`，不以可变的本地 `main` 引用作为推送源。
 10. `cleanup_local_feature`：确认 feature worktree/index 严格干净，仅清除允许的 `.codegraph/` 状态，再删除 feature worktree 和本地 feature 分支。
 
 脚本输出必须标明当前阶段。成功时输出摘要：
@@ -215,7 +215,7 @@ main 合并成功但验证失败时，只有同时满足以下条件才自动回
 - 不推送 main。
 - 保留 feature worktree 和本地 feature 分支。
 - 保留已推送的远端 feature 分支。
-- 输出验证失败命令和后续修复建议。
+- 输出失败阶段和后续修复建议，并在验证步骤失败时标明对应验证步骤。
 
 任一条件不满足时拒绝自动回滚，保留全部现场并输出人工恢复指引。脚本不得根据 merge 涉及的路径推断脏文件归属，也不得对 feature worktree 或远端执行破坏性操作。
 
@@ -226,7 +226,15 @@ main 验证通过但推送失败时：
 - 保留本地 main 合并提交。
 - 保留 feature worktree 和本地 feature 分支。
 - 不自动重试、不自动 pull/rebase。
-- 输出需要人工检查远端状态的提示。
+- 输出失败阶段和需要人工检查远端状态的提示；由于推送可能在客户端报错前已被远端接受，提示 `origin/main` 可能已包含合并提交。
+
+### 10.5 main 推送后的本地清理失败
+
+`cleanup_local_feature` 在 main push 成功后失败时：
+
+- `origin/main` 可能已包含合并提交，脚本不得暗示远端一定未变化。
+- 保留尚未删除的 feature worktree 和本地 feature 分支。
+- 输出失败阶段及可执行的本地人工清理建议。
 
 ## 11. 语义触发规则
 

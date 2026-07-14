@@ -23,6 +23,15 @@ log_stage() {
   echo "==> $stage"
 }
 
+run_step() {
+  local label="$1"
+  shift
+  "$@" || {
+    echo "验证命令失败：$label" >&2
+    return 1
+  }
+}
+
 git_root() {
   git rev-parse --show-toplevel 2>/dev/null || fail "$stage" "当前目录不是 Git worktree。"
 }
@@ -113,23 +122,23 @@ ensure_change_docs() {
 
 run_validation() {
   local root="$1"
-  git -C "$root" diff --check || return
-  git -C "$root" diff --cached --check || return
+  run_step "git diff --check" git -C "$root" diff --check || return
+  run_step "git diff --cached --check" git -C "$root" diff --cached --check || return
   if [[ -n "${PWC_CLOSE_ITERATION_VALIDATE_CMD:-}" ]]; then
-    (cd "$root" && bash -c "$PWC_CLOSE_ITERATION_VALIDATE_CMD")
-    return
+    run_step "PWC_CLOSE_ITERATION_VALIDATE_CMD" bash -c 'cd "$1" && bash -c "$2"' bash "$root" "$PWC_CLOSE_ITERATION_VALIDATE_CMD" || return
+    return 0
   fi
-  (cd "$root" && npm run test --workspaces --if-present)
-  (cd "$root" && npm run build --workspace apps/desktop)
-  (cd "$root" && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check)
-  (cd "$root" && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml)
-  (cd "$root" && npm run tauri -- build)
+  run_step "npm run test --workspaces --if-present" bash -c 'cd "$1" && shift && "$@"' bash "$root" npm run test --workspaces --if-present || return
+  run_step "npm run build --workspace apps/desktop" bash -c 'cd "$1" && shift && "$@"' bash "$root" npm run build --workspace apps/desktop || return
+  run_step "cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check" bash -c 'cd "$1" && shift && "$@"' bash "$root" cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check || return
+  run_step "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml" bash -c 'cd "$1" && shift && "$@"' bash "$root" cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml || return
+  run_step "npm run tauri -- build" bash -c 'cd "$1" && shift && "$@"' bash "$root" npm run tauri -- build || return
 }
 
 validate_feature() {
   log_stage "validate_feature"
   git -C "$feature_root" diff --check "$expected_main_head..HEAD" -- || fail "$stage" "feature 已提交内容存在 whitespace 错误；请修复后重试。"
-  run_validation "$feature_root" || fail "$stage" "feature 验证失败。"
+  run_validation "$feature_root" || fail "$stage" "feature 验证失败；请修复失败的验证步骤后重试。"
 }
 
 commit_feature() {
@@ -184,7 +193,7 @@ validate_main() {
   log_stage "validate_main"
   if ! git -C "$main_root" diff --check "$expected_main_head..$main_merge_commit_full" -- || ! run_validation "$main_root"; then
     rollback_main_merge
-    fail "$stage" "main 验证失败，已回滚本地未推送的 main 合并；feature 分支现场已保留。"
+    fail "$stage" "main 验证失败，已回滚本地未推送的 main 合并；feature 分支现场已保留。请修复失败的验证步骤后重新运行收口脚本。"
   fi
 }
 
@@ -200,26 +209,26 @@ push_main() {
   [[ "$origin_main" == "$expected_main_head" ]] || fail "$stage" "origin/main 在验证期间已变化；请保留本地 merge commit，人工同步后再推送。"
   main_status="$(read_worktree_status "$main_root")" || fail "$stage" "main push 前无法读取 worktree 状态；请保留现场并人工处理。"
   [[ -z "$main_status" ]] || fail "$stage" "main push 前 worktree 不干净；请保留现场并人工处理。"
-  git -C "$main_root" push origin main || fail "$stage" "main push 失败；本地 merge commit 和 feature worktree 已保留，请手动检查 origin/main 后处理。"
+  git -C "$main_root" push origin "$main_merge_commit_full:refs/heads/main" || fail "$stage" "main push 失败；origin/main 可能已包含合并提交 ${main_merge_commit}。本地 merge commit 和 feature worktree 已保留，请手动检查 origin/main 后恢复或重试。"
   main_push_result="pushed"
 }
 
 cleanup_local_feature() {
   log_stage "cleanup_local_feature"
   local feature_status status_line path
-  feature_status="$(read_worktree_status "$feature_root")" || fail "$stage" "无法读取 feature worktree 状态；为避免删除用户改动，已保留 worktree 和本地 feature 分支，请人工处理。"
+  feature_status="$(read_worktree_status "$feature_root")" || fail "$stage" "无法读取 feature worktree 状态；origin/main 可能已包含合并提交。为避免删除用户改动，已保留 worktree 和本地 feature 分支，请人工完成本地清理。"
   while IFS= read -r status_line; do
     [[ -z "$status_line" ]] && continue
     if [[ "$status_line" == "?? "* ]]; then
       path="${status_line#?? }"
       [[ "$path" == ".codegraph/" || "$path" == .codegraph/* ]] && continue
     fi
-    fail "$stage" "feature worktree 在提交/推送后出现未提交状态：${status_line}。为避免删除用户改动，已保留 worktree 和本地 feature 分支；请人工处理。"
+    fail "$stage" "feature worktree 在提交/推送后出现未提交状态：${status_line}。origin/main 可能已包含合并提交；为避免删除用户改动，已保留 worktree 和本地 feature 分支，请人工完成本地清理。"
   done <<< "$feature_status"
 
-  rm -rf "$feature_root/.codegraph" || fail "$stage" "无法清理允许的 .codegraph/ 本地状态；feature worktree 和分支已保留，请人工处理。"
-  git -C "$main_root" worktree remove "$feature_root" || fail "$stage" "删除 feature worktree 失败；本地 feature 分支仍保留，请人工运行 git worktree remove。"
-  git -C "$main_root" branch -d "$feature_branch" || fail "$stage" "feature worktree 已删除，但本地 feature 分支删除失败；请人工检查后运行 git branch -d。"
+  rm -rf "$feature_root/.codegraph" || fail "$stage" "无法清理允许的 .codegraph/ 本地状态；origin/main 可能已包含合并提交。feature worktree 和分支已保留，请人工完成本地清理。"
+  git -C "$main_root" worktree remove "$feature_root" || fail "$stage" "删除 feature worktree 失败；origin/main 可能已包含合并提交，本地 feature 分支仍保留，请人工运行 git worktree remove。"
+  git -C "$main_root" branch -d "$feature_branch" || fail "$stage" "feature worktree 已删除，但本地 feature 分支删除失败；origin/main 可能已包含合并提交，请人工检查后运行 git branch -d。"
   cleanup_result="worktree_removed_and_branch_deleted"
 }
 
