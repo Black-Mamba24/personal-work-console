@@ -27,6 +27,18 @@ npm run tauri -- build
 - `npm run build`：构建桌面前端。
 - `npm run tauri -- build`：构建 Tauri 桌面应用。
 
+## 迭代收口
+
+当前迭代完成并通过验收后，在对应 `codex/<四位 Change ID>-<slug>` worktree 中运行：
+
+```bash
+scripts/close-iteration.sh
+```
+
+脚本会检查当前迭代文档、验证 feature 分支、提交并推送 feature、以 `--no-ff` 合并到 `main`、在 `main` 上重新验证，并将已验证的 merge SHA 推送到 `origin/main`，最后删除本地 feature worktree 和本地 feature 分支。远端 feature 分支会保留用于追溯。
+
+脚本不会自动 pull/rebase `main`，不会删除远端 feature 分支，也不会安装或发布 App。若验证后本地 `main` 被并发推进，本地 `main` 可以领先于 `origin/main`，需要人工处理；脚本不会推送该无关提交。任一门禁失败时，脚本会停在可恢复状态并打印失败阶段。
+
 ## 目录结构
 
 - `apps/desktop`：Tauri 桌面客户端和 React 工作台。
