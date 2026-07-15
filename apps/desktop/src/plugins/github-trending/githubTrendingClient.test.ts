@@ -2,11 +2,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   decodeGithubTrendingConfig,
+  fetchGithubTrendingRefresh,
   getShanghaiDateKey,
   parseGithubTrendingHtml,
   prepareReadmeSource,
   tauriGithubTrendingTransport,
   type GithubTrendingItem,
+  type GithubTrendingTransport,
+  type GithubSummaryInput,
 } from "./githubTrendingClient";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -45,6 +48,20 @@ function cachedItem(overrides: Partial<GithubTrendingItem> = {}): GithubTrending
     url: "https://github.com/openai/codex",
     periodStars: 2009,
     summary: "面向开发者的编程代理。",
+    ...overrides,
+  };
+}
+
+function transportFixture(
+  overrides: Partial<GithubTrendingTransport> = {},
+): GithubTrendingTransport {
+  return {
+    fetchTrending: vi.fn(async (period) => period === "weekly" ? weeklyHtml : monthlyHtml),
+    fetchReadme: vi.fn(async () => "# Project\nUseful README overview."),
+    translateSummaries: vi.fn(async (_apiKey: string, items: GithubSummaryInput[]) => ({
+      items: items.map((item) => ({ id: item.id, summary: "提供实用能力的开源项目。" })),
+    })),
+    openRepository: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -191,5 +208,178 @@ describe("githubTrendingClient", () => {
       }],
       ["open_github_repository_url", { url: "https://github.com/openai/codex" }],
     ]);
+  });
+
+  it("只为缺失简介的仓库读取一次 README，并只批量翻译一次", async () => {
+    const fetchReadme = vi.fn(async () => "# Project\nUseful README overview.");
+    const translateSummaries = vi.fn(async (_apiKey: string, items: GithubSummaryInput[]) => ({
+      items: items.map((item) => ({
+        id: item.id,
+        summary: item.id === "openai/codex" ? "面向开发者的编程代理。" : "提供实用能力的开源项目。",
+      })),
+    }));
+    const transport = transportFixture({ fetchReadme, translateSummaries });
+
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport,
+    });
+
+    expect(fetchReadme).toHaveBeenCalledTimes(1);
+    expect(translateSummaries).toHaveBeenCalledTimes(1);
+    expect(translateSummaries.mock.calls[0][1].map((item) => item.id)).toEqual([
+      "openai/codex",
+      "owner/no-description",
+    ]);
+    expect(result.cache?.dateKey).toBe("2026-07-15");
+  });
+
+  it("缺一条翻译时有 Trending 简介的条目回退原文且不缓存", async () => {
+    const transport = transportFixture({
+      translateSummaries: vi.fn(async () => ({
+        items: [{ id: "owner/no-description", summary: "中文 README 概述。" }],
+      })),
+    });
+
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport,
+    });
+
+    expect(result.weekly.items?.[0].summary).toBe("A coding agent.");
+    expect(result.cache).toBeNull();
+  });
+
+  it("README 来源翻译缺失时展示暂无简介且不缓存", async () => {
+    const transport = transportFixture({
+      translateSummaries: vi.fn(async () => ({
+        items: [{ id: "openai/codex", summary: "面向开发者的编程代理。" }],
+      })),
+    });
+
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport,
+    });
+
+    expect(result.weekly.items?.[1].summary).toBe("暂无简介");
+    expect(result.cache).toBeNull();
+  });
+
+  it("README 404 是完整无简介，README 429 则禁止缓存", async () => {
+    const missing = transportFixture({ fetchReadme: vi.fn(async () => null) });
+    const limited = transportFixture({
+      fetchReadme: vi.fn(async () => {
+        throw new Error("GitHub README 请求失败：HTTP 429");
+      }),
+    });
+    const input = {
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+    };
+
+    const missingResult = await fetchGithubTrendingRefresh({ ...input, transport: missing });
+    const limitedResult = await fetchGithubTrendingRefresh({ ...input, transport: limited });
+
+    expect(missingResult.weekly.items?.[1].summary).toBe("暂无简介");
+    expect(missingResult.cache).not.toBeNull();
+    expect(limitedResult.weekly.items?.[1].summary).toBe("暂无简介");
+    expect(limitedResult.cache).toBeNull();
+  });
+
+  it("DeepSeek 整体失败时保留榜单并禁止缓存", async () => {
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport: transportFixture({
+        translateSummaries: vi.fn(async () => {
+          throw new Error("DeepSeek 请求失败");
+        }),
+      }),
+    });
+
+    expect(result.weekly.items?.map((item) => item.summary)).toEqual([
+      "A coding agent.",
+      "暂无简介",
+    ]);
+    expect(result.cache).toBeNull();
+  });
+
+  it.each([
+    ["非法 object", { items: "invalid" }],
+    ["重复 id", { items: [
+      { id: "openai/codex", summary: "中文一" },
+      { id: "openai/codex", summary: "中文二" },
+      { id: "owner/no-description", summary: "中文三" },
+    ] }],
+    ["未知 id", { items: [
+      { id: "openai/codex", summary: "中文一" },
+      { id: "owner/no-description", summary: "中文二" },
+      { id: "unknown/repository", summary: "中文三" },
+    ] }],
+    ["无中文 summary", { items: [
+      { id: "openai/codex", summary: "English only" },
+      { id: "owner/no-description", summary: "中文二" },
+    ] }],
+  ])("翻译响应%s时不缓存", async (_label, payload) => {
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport: transportFixture({ translateSummaries: vi.fn(async () => payload) }),
+    });
+
+    expect(result.cache).toBeNull();
+  });
+
+  it("weekly 失败时仍展示 monthly，但不缓存", async () => {
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport: transportFixture({
+        fetchTrending: vi.fn(async (period) => {
+          if (period === "weekly") {
+            throw new Error("GitHub Trending 请求失败：HTTP 500");
+          }
+          return monthlyHtml;
+        }),
+      }),
+    });
+
+    expect(result.weekly).toEqual({ items: null, error: "周榜加载失败" });
+    expect(result.monthly.items?.[0].fullName).toBe("openai/codex");
+    expect(result.cache).toBeNull();
+  });
+
+  it("中文结果按 Unicode 字符截断到 150 个字符", async () => {
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport: transportFixture({
+        translateSummaries: vi.fn(async (_apiKey, items: GithubSummaryInput[]) => ({
+          items: items.map((item) => ({ id: item.id, summary: `中${"😀".repeat(200)}` })),
+        })),
+      }),
+    });
+
+    expect(Array.from(result.weekly.items?.[0].summary ?? "")).toHaveLength(150);
+    expect(result.cache).not.toBeNull();
+  });
+
+  it("两榜都没有待处理源文案时不调用 DeepSeek", async () => {
+    const translateSummaries = vi.fn();
+    const result = await fetchGithubTrendingRefresh({
+      apiKey: "test-deepseek-key",
+      now: new Date("2026-07-15T01:00:00.000Z"),
+      transport: transportFixture({
+        fetchTrending: vi.fn(async () => '<div class="blankslate"></div>'),
+        translateSummaries,
+      }),
+    });
+
+    expect(translateSummaries).not.toHaveBeenCalled();
+    expect(result.cache).toEqual({ dateKey: "2026-07-15", weekly: [], monthly: [] });
   });
 });

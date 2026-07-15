@@ -249,3 +249,183 @@ export function decodeGithubTrendingConfig(value: unknown): GithubTrendingConfig
     cache: decodeCache(record.cache),
   };
 }
+
+export type GithubTrendingPeriodResult =
+  | { items: GithubTrendingItem[]; error: null }
+  | { items: null; error: string };
+
+export type GithubTrendingRefreshResult = {
+  dateKey: string;
+  weekly: GithubTrendingPeriodResult;
+  monthly: GithubTrendingPeriodResult;
+  cache: GithubTrendingSnapshot | null;
+};
+
+type GithubTrendingSourcePeriodResult =
+  | { items: GithubTrendingSourceItem[]; error: null }
+  | { items: null; error: string };
+
+function toSourcePeriodResult(
+  period: GithubTrendingPeriod,
+  result: PromiseSettledResult<GithubTrendingSourceItem[]>,
+): GithubTrendingSourcePeriodResult {
+  return result.status === "fulfilled"
+    ? { items: result.value, error: null }
+    : { items: null, error: period === "weekly" ? "周榜加载失败" : "月榜加载失败" };
+}
+
+function readTranslations(
+  payload: unknown,
+  expectedIds: Set<string>,
+): { summaries: Map<string, string>; complete: boolean } {
+  const summaries = new Map<string, string>();
+  if (!isRecord(payload) || !Array.isArray(payload.items)) {
+    return { summaries, complete: false };
+  }
+
+  const responseIds = new Set<string>();
+  let complete = true;
+  for (const value of payload.items) {
+    if (!isRecord(value) || typeof value.id !== "string" || typeof value.summary !== "string") {
+      complete = false;
+      continue;
+    }
+    if (!expectedIds.has(value.id) || responseIds.has(value.id)) {
+      complete = false;
+      summaries.delete(value.id);
+      responseIds.add(value.id);
+      continue;
+    }
+
+    responseIds.add(value.id);
+    const summary = takeCharacters(value.summary, MAX_SUMMARY_CHARS);
+    if (!summary || !/[\u3400-\u9fff]/u.test(summary)) {
+      complete = false;
+      continue;
+    }
+    summaries.set(value.id, summary);
+  }
+
+  for (const id of expectedIds) {
+    if (!summaries.has(id)) {
+      complete = false;
+    }
+  }
+  return { summaries, complete };
+}
+
+function finalizePeriod(
+  result: GithubTrendingSourcePeriodResult,
+  sources: Map<string, GithubSummaryInput>,
+  summaries: Map<string, string>,
+): GithubTrendingPeriodResult {
+  if (result.items === null) {
+    return result;
+  }
+
+  return {
+    error: null,
+    items: result.items.map(({ sourceDescription: _sourceDescription, ...item }) => {
+      const source = sources.get(item.fullName);
+      const summary = summaries.get(item.fullName)
+        ?? (source?.sourceKind === "trending-description"
+          ? takeCharacters(source.text, MAX_SUMMARY_CHARS)
+          : NO_SUMMARY);
+      return { ...item, summary };
+    }),
+  };
+}
+
+export async function fetchGithubTrendingRefresh({
+  apiKey,
+  now,
+  transport,
+}: {
+  apiKey: string;
+  now: Date;
+  transport: GithubTrendingTransport;
+}): Promise<GithubTrendingRefreshResult> {
+  const [weeklySettled, monthlySettled] = await Promise.allSettled([
+    transport.fetchTrending("weekly").then((html) => parseGithubTrendingHtml(html, "weekly")),
+    transport.fetchTrending("monthly").then((html) => parseGithubTrendingHtml(html, "monthly")),
+  ]);
+  const weeklySource = toSourcePeriodResult("weekly", weeklySettled);
+  const monthlySource = toSourcePeriodResult("monthly", monthlySettled);
+
+  const occurrences = new Map<string, GithubTrendingSourceItem[]>();
+  for (const period of [weeklySource, monthlySource]) {
+    for (const item of period.items ?? []) {
+      const values = occurrences.get(item.fullName) ?? [];
+      values.push(item);
+      occurrences.set(item.fullName, values);
+    }
+  }
+
+  const readmeTargets = new Map<string, GithubTrendingSourceItem>();
+  for (const period of [weeklySource, monthlySource]) {
+    for (const item of period.items ?? []) {
+      if (item.sourceDescription === null && !readmeTargets.has(item.fullName)) {
+        readmeTargets.set(item.fullName, item);
+      }
+    }
+  }
+
+  const readmeEntries = Array.from(readmeTargets.entries());
+  const readmeResults = await Promise.allSettled(
+    readmeEntries.map(([, item]) => transport.fetchReadme(item.owner, item.repository)),
+  );
+  const readmes = new Map<string, string | null>();
+  let readmeComplete = true;
+  readmeResults.forEach((result, index) => {
+    const fullName = readmeEntries[index][0];
+    if (result.status === "rejected") {
+      readmeComplete = false;
+      readmes.set(fullName, null);
+      return;
+    }
+    const prepared = result.value === null ? "" : prepareReadmeSource(result.value);
+    readmes.set(fullName, prepared || null);
+  });
+
+  const sources = new Map<string, GithubSummaryInput>();
+  for (const [fullName, items] of occurrences) {
+    const description = items.find((item) => item.sourceDescription !== null)?.sourceDescription;
+    if (description) {
+      sources.set(fullName, {
+        id: fullName,
+        sourceKind: "trending-description",
+        text: description,
+      });
+      continue;
+    }
+    const readme = readmes.get(fullName);
+    if (readme) {
+      sources.set(fullName, { id: fullName, sourceKind: "readme", text: readme });
+    }
+  }
+
+  let summaries = new Map<string, string>();
+  let translationComplete = true;
+  if (sources.size > 0) {
+    try {
+      const payload = await transport.translateSummaries(apiKey, Array.from(sources.values()));
+      const result = readTranslations(payload, new Set(sources.keys()));
+      summaries = result.summaries;
+      translationComplete = result.complete;
+    } catch {
+      translationComplete = false;
+    }
+  }
+
+  const weekly = finalizePeriod(weeklySource, sources, summaries);
+  const monthly = finalizePeriod(monthlySource, sources, summaries);
+  const dateKey = getShanghaiDateKey(now);
+  const cache = weekly.items !== null
+    && monthly.items !== null
+    && readmeComplete
+    && translationComplete
+    ? { dateKey, weekly: weekly.items, monthly: monthly.items }
+    : null;
+
+  return { dateKey, weekly, monthly, cache };
+}
