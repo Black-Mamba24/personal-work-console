@@ -134,7 +134,8 @@ function isPluginInstance(value: unknown): value is StoredPluginInstance {
     (value.pluginId === "health-reminder" ||
       value.pluginId === "json-tools" ||
       value.pluginId === "qr-code-generator" ||
-      value.pluginId === "ai-news") &&
+      value.pluginId === "ai-news" ||
+      value.pluginId === "github-trending") &&
     typeof value.title === "string" &&
     typeof value.enabled === "boolean" &&
     typeof value.visibleOnWorkbench === "boolean" &&
