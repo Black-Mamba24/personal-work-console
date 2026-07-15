@@ -2,7 +2,7 @@
 
 - Change ID：`0006-iteration-closeout-automation`
 - 父迭代：[Change 0005：AI资讯插件与 README 更新](../0005-ai-news-plugin-and-readme-refresh/README.md)
-- 状态：实现完成，待用户验收
+- 状态：已实现；2026-07-15 用户验收通过
 - 类型：研发流程、Git 收口脚本、文档规则
 
 ## 目标
@@ -43,4 +43,4 @@
 - [迭代收口自动化实施计划](superpowers/plans/iteration-closeout-automation.md)
 - [迭代收口自动化验收记录](superpowers/reviews/iteration-closeout-automation-acceptance.md)
 
-实现完成，待用户验收。
+已实现；2026-07-15 用户验收通过。
