@@ -6,7 +6,13 @@ use std::process::Command;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
+mod github_trending;
 mod health_scheduler;
+
+use github_trending::{
+    fetch_github_readme, fetch_github_trending, open_github_repository_url,
+    translate_github_summaries,
+};
 
 const AIHOT_BASE_URL: &str = "https://aihot.virxact.com";
 const AIHOT_USER_AGENT: &str = "pwc-ai-news/0.1 (+https://aihot.virxact.com/)";
@@ -130,7 +136,7 @@ fn is_allowed_aihot_url(url: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn open_url_with_system_command(url: &str) -> Result<(), String> {
+pub(crate) fn open_url_with_system_command(url: &str, failure_message: &str) -> Result<(), String> {
     let status = if cfg!(target_os = "macos") {
         Command::new("open").arg(url).status()
     } else if cfg!(target_os = "linux") {
@@ -147,7 +153,7 @@ fn open_url_with_system_command(url: &str) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err("打开 AIHot 链接失败".to_string())
+        Err(failure_message.to_string())
     }
 }
 
@@ -197,7 +203,7 @@ fn open_aihot_url(url: String) -> Result<(), String> {
         return Err("只允许打开 AIHot 站内链接".to_string());
     }
 
-    open_url_with_system_command(&url)
+    open_url_with_system_command(&url, "打开 AIHot 链接失败")
 }
 
 #[tauri::command]
@@ -244,13 +250,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             clear_health_reminder_runtime_error,
             fetch_aihot_selected_items,
+            fetch_github_readme,
+            fetch_github_trending,
             get_data_file_path,
             load_app_state,
             open_aihot_url,
+            open_github_repository_url,
             save_app_state,
             sync_health_reminder_rules,
             sync_health_reminder_window_state,
-            take_health_reminder_runtime_snapshot
+            take_health_reminder_runtime_snapshot,
+            translate_github_summaries
         ])
         .run(tauri::generate_context!())
         .expect("运行 Tauri 应用失败");
