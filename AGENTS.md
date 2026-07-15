@@ -116,6 +116,10 @@ MVP 不需要 AI API Key，因为三个 MVP 插件都不调用大模型。
 - `docs/changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md`：Change 0006 已批准技术规格。
 - `docs/changes/0006-iteration-closeout-automation/superpowers/plans/iteration-closeout-automation.md`：Change 0006 实施计划；按任务逐步执行，历史任务不得重做。
 - `docs/changes/0006-iteration-closeout-automation/superpowers/reviews/iteration-closeout-automation-acceptance.md`：Change 0006 验收记录；该 change 已于 2026-07-15 用户验收通过。
+- `docs/changes/0007-github-trending-plugin/prd/iteration-prd.md`：Change 0007 已确认的增量产品需求，仅作产品参考，不能替代已批准 spec。
+- `docs/changes/0007-github-trending-plugin/superpowers/specs/github-trending-plugin.md`：Change 0007 已批准技术规格，是本 change 的唯一代码实施指导文档。
+- `docs/changes/0007-github-trending-plugin/superpowers/plans/github-trending-plugin.md`：Change 0007 已执行实施计划；历史任务不得重做。
+- `docs/changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md`：Change 0007 实现验证记录；自动化、构建和真实 GitHub 页面抽样已通过，当前待用户验收。
 - `apps/`：未来的产品应用，桌面客户端应放在这里。
 - `packages/`：共享核心包，如插件协议、运行时、存储层、通知桥接和共享 UI 原语。
 - `prototypes/`：Demo 和视觉原型。正式代码不得从该目录导入。
