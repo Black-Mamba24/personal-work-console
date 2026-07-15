@@ -312,7 +312,9 @@ export function GitHubTrendingPlugin({
         <div aria-label="GitHub趋势榜单" className="github-trending__segmented">
           <button
             aria-pressed={activePeriod === "weekly"}
-            className={activePeriod === "weekly" ? "github-trending__segment--active" : undefined}
+            className={`github-trending__segment ${
+              activePeriod === "weekly" ? "github-trending__segment--active" : ""
+            }`}
             onClick={() => setActivePeriod("weekly")}
             type="button"
           >
@@ -320,7 +322,9 @@ export function GitHubTrendingPlugin({
           </button>
           <button
             aria-pressed={activePeriod === "monthly"}
-            className={activePeriod === "monthly" ? "github-trending__segment--active" : undefined}
+            className={`github-trending__segment ${
+              activePeriod === "monthly" ? "github-trending__segment--active" : ""
+            }`}
             onClick={() => setActivePeriod("monthly")}
             type="button"
           >

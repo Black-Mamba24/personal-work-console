@@ -1275,3 +1275,243 @@ code {
 .ai-news__state--error {
   color: #b42318;
 }
+
+.plugin-card--github-trending {
+  border-color: rgba(31, 111, 75, 0.28);
+}
+
+.plugin-card--github-trending .plugin-card__header {
+  position: relative;
+  z-index: 3;
+}
+
+.plugin-card__body--github-trending {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.plugin-card__menu-anchor {
+  position: relative;
+  display: flex;
+}
+
+.plugin-card__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 112px;
+  padding: 4px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 12px 28px rgba(35, 39, 37, 0.14);
+}
+
+.plugin-card__menu button {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #232725;
+  font: inherit;
+  text-align: left;
+}
+
+.plugin-card__menu button:hover,
+.plugin-card__menu button:focus-visible {
+  background: #f2f5f1;
+  outline: none;
+}
+
+.github-trending {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  color: #232725;
+}
+
+.github-trending__toolbar {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid #eef1ec;
+}
+
+.github-trending__segmented {
+  display: inline-flex;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #f6f7f4;
+}
+
+.github-trending__segment {
+  min-width: 64px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #69706b;
+  font: inherit;
+}
+
+.github-trending__segment--active {
+  background: #ffffff;
+  color: #232725;
+  box-shadow: 0 1px 2px rgba(35, 39, 37, 0.08);
+}
+
+.github-trending__results {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 0 14px 12px;
+}
+
+.github-trending__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.github-trending__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #eef1ec;
+}
+
+.github-trending__item:last-child {
+  border-bottom: 0;
+}
+
+.github-trending__repository {
+  min-width: 0;
+  color: #185c43;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.github-trending__repository:hover,
+.github-trending__repository:focus-visible {
+  text-decoration: underline;
+}
+
+.github-trending__stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #8a641e;
+  font-size: 12px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+.github-trending__summary {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #5c645f;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.github-trending__status,
+.github-trending__notice {
+  margin: 0;
+  color: #69706b;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.github-trending__status {
+  padding: 20px 14px;
+}
+
+.github-trending__notice {
+  padding: 8px 14px 0;
+}
+
+.github-trending--settings {
+  gap: 14px;
+  overflow: auto;
+  padding: 14px;
+}
+
+.github-trending__settings-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef1ec;
+}
+
+.github-trending__settings-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.github-trending__model-row {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: #69706b;
+  font-size: 12px;
+}
+
+.github-trending__model-row strong {
+  color: #232725;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.github-trending__field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #4b514d;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.github-trending__field input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid #d8ddd7;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #232725;
+  font: inherit;
+}
+
+.github-trending__field input:focus-visible {
+  border-color: #2f7d68;
+  outline: 2px solid rgba(47, 125, 104, 0.15);
+  outline-offset: 1px;
+}
+
+.github-trending__save {
+  align-self: flex-start;
+  min-height: 34px;
+}

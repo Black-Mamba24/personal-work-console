@@ -22,6 +22,7 @@ const resizeObserverState = vi.hoisted(() => ({
 
 const aiNewsRenderMock = vi.hoisted(() => vi.fn());
 const aiNewsUnmountMock = vi.hoisted(() => vi.fn());
+const githubTrendingPropsMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../plugins/ai-news/AiNewsPlugin", async () => {
   const React = await vi.importActual<typeof import("react")>("react");
@@ -36,6 +37,13 @@ vi.mock("../plugins/ai-news/AiNewsPlugin", async () => {
     },
   };
 });
+
+vi.mock("../plugins/github-trending/GitHubTrendingPlugin", () => ({
+  GitHubTrendingPlugin: (props: Record<string, unknown>) => {
+    githubTrendingPropsMock(props);
+    return <div>GitHub趋势测试组件</div>;
+  },
+}));
 
 vi.mock("../plugins/qr/qrTools", async () => {
   const actual = await vi.importActual<typeof import("../plugins/qr/qrTools")>("../plugins/qr/qrTools");
@@ -90,14 +98,18 @@ function bridge(overrides: Partial<PlatformBridge> = {}): PlatformBridge {
   };
 }
 
-async function addJsonPlugin() {
+async function addPluginByName(name: string) {
   const toolbar = await screen.findByRole("banner");
   await waitFor(() =>
     expect(within(toolbar).getByRole("button", { name: "打开插件库" })).toBeEnabled(),
   );
   await userEvent.click(within(toolbar).getByRole("button", { name: "打开插件库" }));
-  await userEvent.click(screen.getByRole("button", { name: "添加 JSON 工具" }));
+  await userEvent.click(screen.getByRole("button", { name: `添加 ${name}` }));
   await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+}
+
+async function addJsonPlugin() {
+  await addPluginByName("JSON 工具");
 }
 
 function deferred<T>() {
@@ -118,6 +130,11 @@ function getLatestSavedState(saveAppState: ReturnType<typeof vi.fn>) {
   }
 
   return latestCall[0];
+}
+
+function getLatestGithubTrendingProps() {
+  const calls = githubTrendingPropsMock.mock.calls;
+  return calls[calls.length - 1]?.[0] as Record<string, unknown> | undefined;
 }
 
 function stateWithIntervalReminder(
@@ -628,10 +645,10 @@ describe("WorkbenchPage", () => {
     expect(screen.getByLabelText("工作台")).toHaveTextContent("JSON 工具");
   });
 
-  it("空工作台引导文案包含 AI资讯", async () => {
+  it("空工作台引导文案包含 GitHub趋势", async () => {
     render(<WorkbenchPage platform={bridge()} />);
 
-    expect(await screen.findByText("从插件库添加健康提醒、JSON 工具、二维码生成器或 AI资讯。"))
+    expect(await screen.findByText("从插件库添加健康提醒、JSON 工具、二维码生成器、AI资讯或 GitHub趋势。"))
       .toBeInTheDocument();
   });
 
@@ -658,6 +675,20 @@ describe("WorkbenchPage", () => {
     expect(screen.getByLabelText("工作台")).toHaveTextContent("AI资讯");
     expect(screen.getByText("AI资讯测试组件")).toBeInTheDocument();
     expect(aiNewsRenderMock).toHaveBeenCalled();
+  });
+
+  it("插件库可添加 GitHub趋势，添加后传入空配置", async () => {
+    githubTrendingPropsMock.mockClear();
+    render(<WorkbenchPage platform={bridge()} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "打开插件库" }));
+    expect(screen.getByRole("button", { name: "添加 GitHub趋势" })).toBeInTheDocument();
+    expect(githubTrendingPropsMock).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "添加 GitHub趋势" }));
+    await userEvent.click(screen.getByRole("button", { name: "关闭插件库" }));
+
+    expect(screen.getByText("GitHub趋势测试组件")).toBeInTheDocument();
+    expect(getLatestGithubTrendingProps()).toMatchObject({ config: {} });
   });
 
   it("移除 AI资讯 后卸载插件组件并回到可恢复状态", async () => {
@@ -786,6 +817,117 @@ describe("WorkbenchPage", () => {
     expect(screen.queryByRole("button", { name: "打开 JSON 工具 菜单" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "锁定 JSON 工具" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "从工作台移除 JSON 工具" })).toBeInTheDocument();
+  });
+
+  it("只有 GitHub趋势 卡片提供单项设置菜单", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+    await addPluginByName("JSON 工具");
+    await addPluginByName("GitHub趋势");
+
+    expect(screen.queryByRole("button", { name: "打开 JSON 工具 菜单" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "打开 GitHub趋势 菜单" }));
+
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(1);
+    expect(within(menu).getByRole("menuitem", { name: "设置" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "锁定 GitHub趋势" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "从工作台移除 GitHub趋势" })).toBeInTheDocument();
+  });
+
+  it("点击设置关闭菜单并切换插件设置视图", async () => {
+    githubTrendingPropsMock.mockClear();
+    render(<WorkbenchPage platform={bridge()} />);
+    await addPluginByName("GitHub趋势");
+
+    await userEvent.click(screen.getByRole("button", { name: "打开 GitHub趋势 菜单" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "设置" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(getLatestGithubTrendingProps()).toMatchObject({ settingsOpen: true });
+
+    act(() => {
+      const props = getLatestGithubTrendingProps() as {
+        onSettingsClose: () => void;
+      };
+      props.onSettingsClose();
+    });
+    expect(getLatestGithubTrendingProps()).toMatchObject({ settingsOpen: false });
+  });
+
+  it("GitHub趋势 菜单支持 Escape 和焦点移出关闭", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+    await addPluginByName("GitHub趋势");
+
+    const trigger = screen.getByRole("button", { name: "打开 GitHub趋势 菜单" });
+    await userEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    await userEvent.click(trigger);
+    const menuItem = screen.getByRole("menuitem", { name: "设置" });
+    menuItem.focus();
+    await userEvent.tab();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("移除 GitHub趋势 时同时关闭菜单和设置状态", async () => {
+    render(<WorkbenchPage platform={bridge()} />);
+    await addPluginByName("GitHub趋势");
+
+    await userEvent.click(screen.getByRole("button", { name: "打开 GitHub趋势 菜单" }));
+    await userEvent.click(screen.getByRole("button", { name: "从工作台移除 GitHub趋势" }));
+
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.queryByText("GitHub趋势测试组件")).not.toBeInTheDocument();
+  });
+
+  it("GitHub趋势 配置只更新目标实例并在移除恢复后保留", async () => {
+    githubTrendingPropsMock.mockClear();
+    const saveAppState = vi.fn(async () => undefined);
+    render(<WorkbenchPage platform={bridge({ saveAppState })} />);
+    await addPluginByName("JSON 工具");
+    await addPluginByName("GitHub趋势");
+    const before = getLatestSavedState(saveAppState);
+    const jsonBefore = before.pluginInstances.find((item) => item.pluginId === "json-tools");
+    const githubBefore = before.pluginInstances.find((item) => item.pluginId === "github-trending");
+    const nextConfig = {
+      apiKey: "test-deepseek-key",
+      cache: { dateKey: "2026-07-15", weekly: [], monthly: [] },
+    };
+
+    act(() => {
+      const props = getLatestGithubTrendingProps() as {
+        onConfigChange: (config: Record<string, unknown>) => void;
+      };
+      props.onConfigChange(nextConfig);
+    });
+    await waitFor(() => expect(saveAppState).toHaveBeenCalledTimes(3));
+
+    const configured = getLatestSavedState(saveAppState);
+    expect(configured.pluginInstances.find((item) => item.pluginId === "json-tools"))
+      .toEqual(jsonBefore);
+    expect(configured.pluginInstances.find((item) => item.pluginId === "github-trending"))
+      .toMatchObject({ config: nextConfig, lastLayout: githubBefore?.lastLayout });
+
+    await userEvent.click(screen.getByRole("button", { name: "从工作台移除 GitHub趋势" }));
+    await userEvent.click(within(screen.getByRole("banner")).getByRole("button", {
+      name: "打开插件库",
+    }));
+    await userEvent.click(screen.getByRole("button", { name: "添加 GitHub趋势" }));
+
+    await waitFor(() => expect(saveAppState).toHaveBeenCalledTimes(5));
+
+    expect(getLatestGithubTrendingProps()).toMatchObject({ config: nextConfig });
+    const restored = getLatestSavedState(saveAppState).pluginInstances
+      .find((item) => item.pluginId === "github-trending");
+    expect(restored?.lastLayout).toEqual(githubBefore?.lastLayout);
+  });
+
+  it("GitHub趋势 使用局部低 chrome 样式", () => {
+    expect(appCss).toMatch(/\.plugin-card--github-trending\s*{/);
+    expect(appCss).toMatch(/\.plugin-card__body--github-trending\s*{[^}]*overflow:\s*hidden;[^}]*padding:\s*0;/s);
+    expect(appCss).toMatch(/\.github-trending__item\s*{[^}]*border-bottom:/s);
+    expect(appCss).toMatch(/\.plugin-card__menu\s*{[^}]*z-index:/s);
   });
 
   it("插件抽屉打开后 Tab 不会逃出 dialog", async () => {
