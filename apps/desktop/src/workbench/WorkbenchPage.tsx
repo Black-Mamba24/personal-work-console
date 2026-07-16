@@ -8,8 +8,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from "react";
-import GridLayout from "react-grid-layout";
-import { Lock, PanelRightOpen, Trash2, Unlock } from "lucide-react";
+import GridLayout from "react-grid-layout/legacy";
+import { Lock, MoreHorizontal, PanelRightOpen, Settings, Trash2, Unlock } from "lucide-react";
 import { getBuiltInPluginManifest, type LayoutItem, type PluginId, type PluginInstance } from "@pwc/plugin-contract";
 import { createEmptyAppState, type AppState } from "@pwc/storage";
 import {
@@ -20,6 +20,8 @@ import {
   updateLayout,
 } from "@pwc/workbench-core";
 import { AiNewsPlugin } from "../plugins/ai-news/AiNewsPlugin";
+import { GitHubTrendingPlugin } from "../plugins/github-trending/GitHubTrendingPlugin";
+import type { GithubTrendingConfig } from "../plugins/github-trending/githubTrendingClient";
 import type {
   HealthReminderForegroundAlert,
   HealthReminderRuntimeSnapshot,
@@ -55,7 +57,7 @@ type ResizeHandleAxis = "s" | "w" | "e" | "n" | "sw" | "nw" | "se" | "ne";
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
 const HEALTH_RUNTIME_POLL_MS = 1_000;
 const HEALTH_PLUGIN_SUBTITLE = "支持定时、间隔提醒";
-const toolbarStyle = { position: "sticky", top: "24px", zIndex: 8 } as const;
+const toolbarStyle = { position: "sticky", top: 0, zIndex: 8 } as const;
 
 function createFallbackLayout(instance: PluginInstance): LayoutItem {
   const manifest = getBuiltInPluginManifest(instance.pluginId);
@@ -115,6 +117,15 @@ function createPluginSummary(pluginId: PluginId) {
     };
   }
 
+  if (pluginId === "github-trending") {
+    return {
+      lines: ["GitHub 周榜与月榜", "DeepSeek 中文简介"],
+      accent: "github-trending",
+      primary: "",
+      rows: [],
+    };
+  }
+
   if (pluginId === "json-tools") {
     return {
       lines: ["格式化、压缩并自动复制", "输入区与输出区占位"],
@@ -144,6 +155,9 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
     useState<HealthReminderForegroundAlert | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
   const [lockFeedbackInstanceId, setLockFeedbackInstanceId] = useState<string | null>(null);
+  const [openPluginMenuInstanceId, setOpenPluginMenuInstanceId] = useState<string | null>(null);
+  const [githubTrendingSettingsInstanceId, setGithubTrendingSettingsInstanceId] =
+    useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const workbenchRef = useRef<HTMLElement | null>(null);
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -436,6 +450,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
         "json-tools": "not-added",
         "qr-code-generator": "not-added",
         "ai-news": "not-added",
+        "github-trending": "not-added",
       } satisfies Record<PluginId, "not-added" | "visible" | "hidden">;
     }
 
@@ -444,6 +459,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
       "json-tools": getPluginDrawerStatus(appState, "json-tools"),
       "qr-code-generator": getPluginDrawerStatus(appState, "qr-code-generator"),
       "ai-news": getPluginDrawerStatus(appState, "ai-news"),
+      "github-trending": getPluginDrawerStatus(appState, "github-trending"),
     } satisfies Record<PluginId, "not-added" | "visible" | "hidden">;
   }, [appState]);
 
@@ -595,12 +611,13 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   }
 
   function withState(updater: (state: AppState) => AppState, feedback?: string) {
-    if (!appState) {
+    const currentState = appStateRef.current;
+    if (!currentState) {
       return;
     }
 
-    const nextState = updater(appState);
-    if (nextState === appState) {
+    const nextState = updater(currentState);
+    if (nextState === currentState) {
       return;
     }
 
@@ -636,6 +653,8 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   function handleRemovePlugin(instanceId: string) {
     lockedGestureRef.current = null;
     setLockFeedbackInstanceId(null);
+    setOpenPluginMenuInstanceId((current) => current === instanceId ? null : current);
+    setGithubTrendingSettingsInstanceId((current) => current === instanceId ? null : current);
     withState((state) => removePluginFromWorkbench(state, instanceId, new Date().toISOString()));
   }
 
@@ -697,19 +716,20 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   }
 
   function handleHealthReminderRulesChange(instanceId: string, rules: AppState["healthReminderRules"]) {
-    if (!appState) {
+    const currentState = appStateRef.current;
+    if (!currentState) {
       return;
     }
 
     const nowIso = new Date().toISOString();
     const nextState: AppState = {
-      ...appState,
+      ...currentState,
       workspace: {
-        ...appState.workspace,
+        ...currentState.workspace,
         updatedAt: nowIso,
       },
       healthReminderRules: [
-        ...appState.healthReminderRules.filter((rule) => rule.pluginInstanceId !== instanceId),
+        ...currentState.healthReminderRules.filter((rule) => rule.pluginInstanceId !== instanceId),
         ...rules.map((rule) => ({
           ...rule,
           pluginInstanceId: instanceId,
@@ -720,6 +740,31 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
 
     persistState(nextState, "已保存提醒");
     void syncHealthReminderRules(nextState.healthReminderRules, true).catch(() => undefined);
+  }
+
+  function handleGithubTrendingConfigChange(
+    instanceId: string,
+    config: GithubTrendingConfig,
+  ) {
+    withState((state) => {
+      const target = state.pluginInstances.find((item) => item.instanceId === instanceId);
+      if (target?.pluginId !== "github-trending") {
+        return state;
+      }
+
+      const nowIso = new Date().toISOString();
+      return {
+        ...state,
+        workspace: {
+          ...state.workspace,
+          updatedAt: nowIso,
+        },
+        pluginInstances: state.pluginInstances.map((item) =>
+          item.instanceId === instanceId
+            ? { ...item, config, updatedAt: nowIso }
+            : item),
+      };
+    });
   }
 
   function incrementDiagnosticCounter(counter: keyof AppState["diagnostics"]) {
@@ -853,7 +898,7 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
           ) : visiblePlugins.length === 0 ? (
             <div className="workbench-empty">
               <h2>还没有工具在工作台上</h2>
-              <p>从插件库添加健康提醒、JSON 工具、二维码生成器或 AI资讯。</p>
+              <p>从插件库添加健康提醒、JSON 工具、二维码生成器、AI资讯或 GitHub趋势。</p>
               <button className="primary-button" onClick={(event) => openDrawer(event.currentTarget)} type="button">
                 打开插件库
               </button>
@@ -933,6 +978,56 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                             ? <Lock aria-hidden="true" size={16} />
                             : <Unlock aria-hidden="true" size={16} />}
                         </button>
+                        {instance.pluginId === "github-trending" ? (
+                          <div
+                            className="plugin-card__menu-anchor"
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setOpenPluginMenuInstanceId(null);
+                              }
+                            }}
+                          >
+                            <button
+                              aria-expanded={openPluginMenuInstanceId === instance.instanceId}
+                              aria-haspopup="menu"
+                              aria-label={`打开 ${instance.title} 菜单`}
+                              className="icon-button"
+                              onClick={() => setOpenPluginMenuInstanceId((current) =>
+                                current === instance.instanceId ? null : instance.instanceId)}
+                              title={`${instance.title} 菜单`}
+                              type="button"
+                            >
+                              <MoreHorizontal aria-hidden="true" size={16} />
+                            </button>
+                            {openPluginMenuInstanceId === instance.instanceId ? (
+                              <div
+                                className="plugin-card__menu"
+                                onBlur={(event) => {
+                                  const nextTarget = event.relatedTarget;
+                                  if (!(nextTarget instanceof Node) ||
+                                    !event.currentTarget.contains(nextTarget)) {
+                                    setOpenPluginMenuInstanceId(null);
+                                  }
+                                }}
+                                role="menu"
+                              >
+                                <button
+                                  onClick={() => {
+                                    setOpenPluginMenuInstanceId(null);
+                                    setGithubTrendingSettingsInstanceId(instance.instanceId);
+                                  }}
+                                  role="menuitem"
+                                  type="button"
+                                >
+                                  <Settings aria-hidden="true" size={15} />
+                                  <span>设置</span>
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
                         <button
                           aria-label={`从工作台移除 ${instance.title}`}
                           className="icon-button"
@@ -981,6 +1076,17 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
                   ) : instance.pluginId === "ai-news" ? (
                     <div className="plugin-card__body plugin-card__body--ai-news">
                       <AiNewsPlugin />
+                    </div>
+                  ) : instance.pluginId === "github-trending" ? (
+                    <div className="plugin-card__body plugin-card__body--github-trending">
+                      <GitHubTrendingPlugin
+                        config={instance.config}
+                        onConfigChange={(config) =>
+                          handleGithubTrendingConfigChange(instance.instanceId, config)}
+                        onSettingsClose={() => setGithubTrendingSettingsInstanceId((current) =>
+                          current === instance.instanceId ? null : current)}
+                        settingsOpen={githubTrendingSettingsInstanceId === instance.instanceId}
+                      />
                     </div>
                   ) : (
                     <div className="plugin-card__body">

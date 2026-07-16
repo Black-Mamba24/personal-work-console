@@ -20,12 +20,14 @@ describe("PluginDrawer", () => {
           "json-tools": "visible",
           "qr-code-generator": "not-added",
           "ai-news": "not-added",
+          "github-trending": "not-added",
         }}
       />,
     );
 
     expect(screen.queryByText("已隐藏")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /恢复/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加 GitHub趋势" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "添加 健康提醒" }));
 

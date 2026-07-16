@@ -1,4 +1,9 @@
-export type PluginId = "health-reminder" | "json-tools" | "qr-code-generator" | "ai-news";
+export type PluginId =
+  | "health-reminder"
+  | "json-tools"
+  | "qr-code-generator"
+  | "ai-news"
+  | "github-trending";
 
 export type PluginPermission =
   | "notification:send"
@@ -74,6 +79,14 @@ export const builtInPluginManifests: PluginManifest[] = [
   {
     id: "ai-news",
     name: "AI资讯",
+    version: "0.1.0",
+    kind: "builtin",
+    layout: { defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 },
+    permissions: [],
+  },
+  {
+    id: "github-trending",
+    name: "GitHub趋势",
     version: "0.1.0",
     kind: "builtin",
     layout: { defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 },

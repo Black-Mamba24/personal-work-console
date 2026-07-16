@@ -247,6 +247,50 @@ describe("decodeAppState", () => {
     expect(decoded.pluginInstances[1].lastLayout).toEqual(jsonLayout);
   });
 
+  it("读取 GitHub趋势 插件时原样保留本地配置", () => {
+    const state = createEmptyAppState("2026-07-15T00:00:00.000Z");
+    state.pluginInstances = [{
+      instanceId: "github-trending-main",
+      pluginId: "github-trending",
+      title: "GitHub趋势",
+      enabled: true,
+      visibleOnWorkbench: false,
+      config: {
+        apiKey: "test-deepseek-key",
+        cache: {
+          dateKey: "2026-07-15",
+          weekly: [{
+            fullName: "owner/repository",
+            owner: "owner",
+            repository: "repository",
+            url: "https://github.com/owner/repository",
+            periodStars: 123,
+            summary: "中文简介",
+          }],
+          monthly: [],
+        },
+      },
+      lastLayout: {
+        instanceId: "github-trending-main",
+        locked: true,
+        x: 0,
+        y: 0,
+        w: 6,
+        h: 5,
+        minW: 4,
+        minH: 3,
+        maxW: 12,
+        maxH: 8,
+      },
+      createdAt: "2026-07-15T00:00:00.000Z",
+      updatedAt: "2026-07-15T00:00:00.000Z",
+    }];
+
+    const decoded = decodeAppState(JSON.stringify(state));
+
+    expect(decoded.pluginInstances[0]).toEqual(state.pluginInstances[0]);
+  });
+
   it("将非法诊断计数回退为零", () => {
     const state = createEmptyAppState("2026-07-09T00:00:00.000Z");
     const raw = JSON.stringify({

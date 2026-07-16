@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { builtInPluginManifests, getBuiltInPluginManifest } from "./index";
 
 describe("builtInPluginManifests", () => {
-  it("注册四个内置插件并保留稳定顺序", () => {
+  it("注册五个内置插件并保留稳定顺序", () => {
     expect(builtInPluginManifests.map((item) => item.id)).toEqual([
       "health-reminder",
       "json-tools",
       "qr-code-generator",
       "ai-news",
+      "github-trending",
     ]);
   });
 
@@ -26,6 +27,17 @@ describe("builtInPluginManifests", () => {
     expect(getBuiltInPluginManifest("ai-news")).toMatchObject({
       id: "ai-news",
       name: "AI资讯",
+      version: "0.1.0",
+      kind: "builtin",
+      layout: { defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 },
+      permissions: [],
+    });
+  });
+
+  it("GitHub趋势声明名称、布局和空本地权限", () => {
+    expect(getBuiltInPluginManifest("github-trending")).toMatchObject({
+      id: "github-trending",
+      name: "GitHub趋势",
       version: "0.1.0",
       kind: "builtin",
       layout: { defaultW: 6, defaultH: 5, minW: 4, minH: 3, maxW: 12, maxH: 8 },
