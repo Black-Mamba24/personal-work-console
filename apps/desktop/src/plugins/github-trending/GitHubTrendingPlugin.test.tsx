@@ -91,12 +91,21 @@ afterEach(() => {
 });
 
 describe("GitHubTrendingPlugin", () => {
-  it("无 Key 且无 cache 时不请求并显示设置引导", () => {
+  it("无 Key 且无 cache 时获取两榜、跳过 README 和 DeepSeek并缓存原文", async () => {
     const transport = transportFixture();
-    renderPlugin({ transport });
+    const onConfigChange = vi.fn();
+    renderPlugin({ onConfigChange, transport });
 
-    expect(screen.getByText("请先设置 DeepSeek API Key")).toBeInTheDocument();
-    expect(transport.fetchTrending).not.toHaveBeenCalled();
+    expect(screen.getByText("正在加载 GitHub趋势...")).toBeInTheDocument();
+    expect(await screen.findByText("openai/codex")).toBeInTheDocument();
+    expect(screen.getByText("A coding agent.")).toBeInTheDocument();
+    expect(transport.fetchTrending).toHaveBeenCalledTimes(2);
+    expect(transport.fetchReadme).not.toHaveBeenCalled();
+    expect(transport.translateSummaries).not.toHaveBeenCalled();
+    expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({
+      apiKey: "",
+      cache: expect.objectContaining({ dateKey: "2026-07-15" }),
+    }));
   });
 
   it("当天 cache 命中后挂载和 focus 都不请求", () => {
@@ -206,7 +215,9 @@ describe("GitHubTrendingPlugin", () => {
     });
 
     expect(screen.getByText("DeepSeek V4")).toBeInTheDocument();
-    expect(screen.getByLabelText("DeepSeek API Key")).toHaveAttribute("type", "password");
+    expect(screen.getByLabelText("DeepSeek API Key（可选）")).toHaveAttribute("type", "password");
+    expect(screen.getByText("配置后生成中文简介；不配置则显示 GitHub 原文。")).toBeInTheDocument();
+    expect(screen.getByText("已输入 17 个字符")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /显示|隐藏/ })).not.toBeInTheDocument();
   });
 
@@ -220,22 +231,24 @@ describe("GitHubTrendingPlugin", () => {
       settingsOpen: true,
     });
 
-    await userEvent.clear(screen.getByLabelText("DeepSeek API Key"));
+    await userEvent.clear(screen.getByLabelText("DeepSeek API Key（可选）"));
     await userEvent.click(screen.getByRole("button", { name: "返回榜单" }));
 
     expect(onConfigChange).not.toHaveBeenCalled();
     expect(onSettingsClose).toHaveBeenCalledTimes(1);
   });
 
-  it("提交空值清除 Key 并保留旧 cache", async () => {
+  it("清空 Key 时使当天中文 cache 失效并立即刷新原文", async () => {
     const onConfigChange = vi.fn();
-    const config = validConfigFixture({ dateKey: "2026-07-14" });
-    renderPlugin({ config, onConfigChange, settingsOpen: true });
+    const transport = transportFixture();
+    const config = validConfigFixture({ dateKey: "2026-07-15" });
+    renderPlugin({ config, onConfigChange, settingsOpen: true, transport });
 
-    await userEvent.clear(screen.getByLabelText("DeepSeek API Key"));
+    await userEvent.clear(screen.getByLabelText("DeepSeek API Key（可选）"));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onConfigChange).toHaveBeenCalledWith({ apiKey: "", cache: config.cache });
+    expect(onConfigChange.mock.calls[0][0]).toEqual({ apiKey: "", cache: null });
+    await waitFor(() => expect(transport.fetchTrending).toHaveBeenCalledTimes(2));
   });
 
   it("保存非空 Key 后当天无 cache 立即刷新", async () => {
@@ -248,10 +261,56 @@ describe("GitHubTrendingPlugin", () => {
       transport,
     });
 
-    await userEvent.type(screen.getByLabelText("DeepSeek API Key"), " new-key ");
+    await userEvent.type(screen.getByLabelText("DeepSeek API Key（可选）"), " new-key ");
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
 
     expect(onConfigChange.mock.calls[0][0]).toEqual({ apiKey: "new-key", cache: null });
     await waitFor(() => expect(transport.fetchTrending).toHaveBeenCalledTimes(2));
+  });
+
+  it("从空 Key 保存非空 Key 时使当天英文 cache 失效并立即刷新", async () => {
+    const onConfigChange = vi.fn();
+    const transport = transportFixture();
+    const config = validConfigFixture({ dateKey: "2026-07-15" });
+    config.apiKey = "";
+    config.cache!.weekly[0].summary = "A coding agent.";
+    config.cache!.monthly[0].summary = "A coding agent.";
+    renderPlugin({ config, onConfigChange, settingsOpen: true, transport });
+
+    await userEvent.type(screen.getByLabelText("DeepSeek API Key（可选）"), "new-key");
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(onConfigChange.mock.calls[0][0]).toEqual({ apiKey: "new-key", cache: null });
+    await waitFor(() => expect(transport.fetchTrending).toHaveBeenCalledTimes(2));
+  });
+
+  it("更换非空 Key 时使当天 cache 失效并立即刷新", async () => {
+    const onConfigChange = vi.fn();
+    const transport = transportFixture();
+    const config = validConfigFixture({ dateKey: "2026-07-15" });
+    renderPlugin({ config, onConfigChange, settingsOpen: true, transport });
+
+    const apiKeyInput = screen.getByLabelText("DeepSeek API Key（可选）");
+    await userEvent.clear(apiKeyInput);
+    await userEvent.type(apiKeyInput, "replacement-key");
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(onConfigChange.mock.calls[0][0]).toEqual({
+      apiKey: "replacement-key",
+      cache: null,
+    });
+    await waitFor(() => expect(transport.fetchTrending).toHaveBeenCalledTimes(2));
+  });
+
+  it("保存相同 Key 时继续复用当天 cache", async () => {
+    const onConfigChange = vi.fn();
+    const transport = transportFixture();
+    const config = validConfigFixture({ dateKey: "2026-07-15" });
+    renderPlugin({ config, onConfigChange, settingsOpen: true, transport });
+
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(onConfigChange).toHaveBeenCalledWith(config);
+    expect(transport.fetchTrending).not.toHaveBeenCalled();
   });
 });

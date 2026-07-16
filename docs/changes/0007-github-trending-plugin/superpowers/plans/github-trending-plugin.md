@@ -930,7 +930,7 @@ it("未提交返回不保存，提交空值可以清除 Key", async () => {
 });
 ```
 
-另写独立提交测试：清空后点击 `保存` 发出 `{ apiKey: "", cache: null }`；保存非空 Key 后当天无 cache 立即刷新；保存或清空都保留旧 cache。
+另写独立提交测试：清空后点击 `保存` 发出 `{ apiKey: "", cache: null }`；保存非空 Key 后当天无 cache 立即刷新。后续验收修正已统一为 API Key 新增、删除或更换时清空旧 cache，详见 Task 8。
 
 - [ ] **Step 4: 运行组件测试确认失败**
 
@@ -1227,6 +1227,106 @@ Change README、`docs/README.md` 和 `AGENTS.md` 只更新为真实实现状态�
 git add README.md docs/changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md docs/changes/0007-github-trending-plugin/README.md docs/README.md AGENTS.md
 git commit -m "docs: record github trending verification"
 ```
+
+### Task 8: API Key 可选与英文日缓存验收修正
+
+**Files:**
+- Modify: `docs/changes/0007-github-trending-plugin/prd/iteration-prd.md`
+- Modify: `docs/changes/0007-github-trending-plugin/superpowers/specs/github-trending-plugin.md`
+- Modify: `apps/desktop/src/plugins/github-trending/githubTrendingClient.ts`
+- Test: `apps/desktop/src/plugins/github-trending/githubTrendingClient.test.ts`
+- Modify: `apps/desktop/src/plugins/github-trending/GitHubTrendingPlugin.tsx`
+- Test: `apps/desktop/src/plugins/github-trending/GitHubTrendingPlugin.test.tsx`
+- Modify after verification: `docs/changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md`
+
+**Interfaces:**
+- Consumes: `fetchGithubTrendingRefresh`、`GithubTrendingConfig`、现有天级 `GithubTrendingSnapshot`。
+- Produces: 无 Key 的完整 GitHub 原文缓存模式，以及 API Key 新增、删除或更换时的缓存失效行为。
+
+- [x] **Step 1: 更新 PRD 与 spec**
+
+明确无 Key 仍获取 weekly/monthly，跳过 README 与 DeepSeek，使用完整 Trending 原文或 `暂无简介` 并缓存一天；设置文案固定为 `配置后生成中文简介；不配置则显示 GitHub 原文。`。
+
+- [x] **Step 2: 写 Client 红测**
+
+新增测试断言：
+
+```ts
+expect(fetchReadme).not.toHaveBeenCalled();
+expect(translateSummaries).not.toHaveBeenCalled();
+expect(result.weekly.items?.[0].summary).toBe("A coding agent.");
+expect(result.cache?.dateKey).toBe("2026-07-15");
+```
+
+同时用 151 字原简介证明原文 cache 解码不截断。
+
+- [x] **Step 3: 运行 Client 测试确认失败**
+
+Run: `npm run test --workspace apps/desktop -- --run src/plugins/github-trending/githubTrendingClient.test.ts`
+
+Expected: FAIL，当前空 Key 仍调用翻译且 cache 为 null，缓存解码拒绝长原文。
+
+- [x] **Step 4: 实现无 Key 原文流水线**
+
+在 `fetchGithubTrendingRefresh` 中以 `apiKey.trim()` 判定模式：空 Key 不建立 README target、不调用 `translateSummaries`，直接完成原文列表并允许完整两榜写 cache。`decodeCachedItem` 对 summary 的解码上限改为 6000 个 Unicode 字符，DeepSeek 输出校验仍保持 150 字上限。
+
+- [x] **Step 5: 写组件红测**
+
+覆盖：无 Key 首次加载会请求两榜并保存英文 cache；设置 label 为可选并显示固定短文案；API Key 新增、删除或更换时提交 `cache: null` 并立即刷新。
+
+- [x] **Step 6: 运行组件测试确认失败**
+
+Run: `npm run test --workspace apps/desktop -- --run src/plugins/github-trending/GitHubTrendingPlugin.test.tsx`
+
+Expected: FAIL，当前组件阻止空 Key 刷新、显示配置引导且保留英文 cache。
+
+- [x] **Step 7: 实现组件模式切换**
+
+移除空 Key 刷新门禁和榜单配置提示；无 cache 初始状态统一为 `loading`。设置视图使用 `DeepSeek API Key（可选）` 与固定短文案；规范化后的 API Key 值发生新增、删除或替换时清空 cache 后立即刷新。
+
+- [x] **Step 8: 完整验证与本地部署**
+
+运行桌面端与共享包测试、TypeScript/Vite build、Rust tests、fmt check 和 Tauri release build，使用 `scripts/install-local-macos.sh` 重新安装，并更新验收记录。真实 Key 内容不得出现在命令、输出或文档中。
+
+### Task 9: API Key 变更直连与缓存完整性加固
+
+- [x] **Step 1: API Key 任意变化绕过旧缓存**
+
+增加新增、删除、更换和保存相同 Key 四个边界测试。规范化后的 Key 值变化时先提交 `cache: null` 并立即联网；查询成功后再写当天缓存，失败时保持无当天缓存。
+
+- [x] **Step 2: 修复对抗性审查发现**
+
+用红测复现健康提醒相邻保存回滚 Key、中文模式接受英文 cache、一个汉字冒充中文结果三个问题。健康提醒保存改用 `appStateRef.current`；模型结果与中文 cache 统一要求中日韩统一表意文字占字母/数字字符至少 20%。
+
+- [x] **Step 3: 复核、构建与重新部署**
+
+运行完整桌面端测试、TypeScript、Vite、Rust 与格式检查，复核审查发现，重新构建并安装 macOS release，同时确认 `app-state.json` 安装前后哈希一致。
+
+### Task 10: 工作台标题栏滚动遮挡修复
+
+**Files:**
+- Modify: `docs/changes/0007-github-trending-plugin/prd/iteration-prd.md`
+- Modify: `docs/changes/0007-github-trending-plugin/superpowers/specs/github-trending-plugin.md`
+- Modify: `apps/desktop/src/workbench/WorkbenchPage.tsx`
+- Test: `apps/desktop/src/workbench/WorkbenchPage.test.tsx`
+- Modify: `apps/desktop/src/app/app.css`
+- Modify after verification: `docs/changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md`
+
+- [x] **Step 1: 更新 PRD 与 spec**
+
+明确标题栏 sticky 边界为视口顶部，桌面 24px 与窄屏 16px 的顶部视觉间距移入标题栏不透明背景，且不改变网格布局与持久化。
+
+- [x] **Step 2: 写并运行滚动边界红测**
+
+更新 `工具栏保持 sticky` 测试，断言内联 `top` 为 `0px`；增加 CSS 合同测试，断言 `.app-shell` 顶部 padding 为 0、`.toolbar` 承担桌面和窄屏顶部 padding。现有实现应因 `top: 24px` 和外层顶部 padding 失败。
+
+- [x] **Step 3: 实现最小 CSS/偏移修复**
+
+把 `toolbarStyle.top` 与 `.toolbar top` 改为 0；将 `.app-shell` 的桌面/窄屏顶部 padding 分别移入 `.toolbar`，其他三个方向的 padding 和现有布局保持不变。
+
+- [x] **Step 4: 完整验证与本地部署**
+
+运行定向与完整桌面端测试、TypeScript、Vite 和 Tauri release build，重新安装 `/Applications/花生桌面.app`，确认安装前后 `app-state.json` 哈希一致，并更新验收记录。
 
 ## Plan Self-Review
 

@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from "react";
-import GridLayout from "react-grid-layout";
+import GridLayout from "react-grid-layout/legacy";
 import { Lock, MoreHorizontal, PanelRightOpen, Settings, Trash2, Unlock } from "lucide-react";
 import { getBuiltInPluginManifest, type LayoutItem, type PluginId, type PluginInstance } from "@pwc/plugin-contract";
 import { createEmptyAppState, type AppState } from "@pwc/storage";
@@ -57,7 +57,7 @@ type ResizeHandleAxis = "s" | "w" | "e" | "n" | "sw" | "nw" | "se" | "ne";
 const GridLayoutComponent = GridLayout as unknown as ComponentType<Record<string, unknown>>;
 const HEALTH_RUNTIME_POLL_MS = 1_000;
 const HEALTH_PLUGIN_SUBTITLE = "支持定时、间隔提醒";
-const toolbarStyle = { position: "sticky", top: "24px", zIndex: 8 } as const;
+const toolbarStyle = { position: "sticky", top: 0, zIndex: 8 } as const;
 
 function createFallbackLayout(instance: PluginInstance): LayoutItem {
   const manifest = getBuiltInPluginManifest(instance.pluginId);
@@ -611,12 +611,13 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   }
 
   function withState(updater: (state: AppState) => AppState, feedback?: string) {
-    if (!appState) {
+    const currentState = appStateRef.current;
+    if (!currentState) {
       return;
     }
 
-    const nextState = updater(appState);
-    if (nextState === appState) {
+    const nextState = updater(currentState);
+    if (nextState === currentState) {
       return;
     }
 
@@ -715,19 +716,20 @@ export function WorkbenchPage({ platform }: WorkbenchPageProps) {
   }
 
   function handleHealthReminderRulesChange(instanceId: string, rules: AppState["healthReminderRules"]) {
-    if (!appState) {
+    const currentState = appStateRef.current;
+    if (!currentState) {
       return;
     }
 
     const nowIso = new Date().toISOString();
     const nextState: AppState = {
-      ...appState,
+      ...currentState,
       workspace: {
-        ...appState.workspace,
+        ...currentState.workspace,
         updatedAt: nowIso,
       },
       healthReminderRules: [
-        ...appState.healthReminderRules.filter((rule) => rule.pluginInstanceId !== instanceId),
+        ...currentState.healthReminderRules.filter((rule) => rule.pluginInstanceId !== instanceId),
         ...rules.map((rule) => ({
           ...rule,
           pluginInstanceId: instanceId,

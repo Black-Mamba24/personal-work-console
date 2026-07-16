@@ -30,7 +30,7 @@ type GitHubTrendingPluginProps = {
 };
 
 type PeriodRemoteState = {
-  status: "idle" | "loading" | "ready" | "stale" | "error";
+  status: "loading" | "ready" | "stale" | "error";
   items: GithubTrendingItem[] | null;
 };
 
@@ -45,9 +45,9 @@ function initialRemoteState(
   const items = config.cache?.[period] ?? null;
   if (items !== null) {
     const current = config.cache?.dateKey === todayKey;
-    return { status: current || config.apiKey.trim() ? "ready" : "stale", items };
+    return { status: current ? "ready" : "stale", items };
   }
-  return { status: config.apiKey.trim() ? "loading" : "idle", items: null };
+  return { status: "loading", items: null };
 }
 
 function applyPeriodResult(
@@ -63,20 +63,15 @@ function applyPeriodResult(
 }
 
 function TrendingPeriodContent({
-  hasApiKey,
   onOpenRepository,
   period,
   state,
 }: {
-  hasApiKey: boolean;
   onOpenRepository: (event: ReactMouseEvent<HTMLAnchorElement>, url: string) => void;
   period: GithubTrendingPeriod;
   state: PeriodRemoteState;
 }) {
   if (state.items === null) {
-    if (!hasApiKey) {
-      return <p className="github-trending__status">请先设置 DeepSeek API Key</p>;
-    }
     if (state.status === "loading") {
       return <p className="github-trending__status">正在加载 GitHub趋势...</p>;
     }
@@ -85,9 +80,7 @@ function TrendingPeriodContent({
 
   return (
     <div className="github-trending__results">
-      {!hasApiKey ? (
-        <p className="github-trending__notice">请先设置 DeepSeek API Key</p>
-      ) : state.status === "stale" ? (
+      {state.status === "stale" ? (
         <p className="github-trending__notice">更新失败，已显示上次结果</p>
       ) : null}
       {state.items.length === 0 ? (
@@ -164,8 +157,7 @@ export function GitHubTrendingPlugin({
     const todayKey = getShanghaiDateKey(now());
     if (
       settingsOpenRef.current ||
-      current.cache?.dateKey === todayKey ||
-      !current.apiKey.trim()
+      current.cache?.dateKey === todayKey
     ) {
       return Promise.resolve();
     }
@@ -252,17 +244,18 @@ export function GitHubTrendingPlugin({
 
   function handleSettingsSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const currentConfig = configRef.current;
+    const apiKey = draftApiKey.trim();
+    const apiKeyChanged = currentConfig.apiKey.trim() !== apiKey;
     const nextConfig = {
-      apiKey: draftApiKey.trim(),
-      cache: configRef.current.cache,
+      apiKey,
+      cache: apiKeyChanged ? null : currentConfig.cache,
     };
     configRef.current = nextConfig;
     onConfigChangeRef.current(nextConfig);
     settingsOpenRef.current = false;
     onSettingsClose();
-    if (nextConfig.apiKey) {
-      void maybeRefresh();
-    }
+    void maybeRefresh();
   }
 
   if (settingsOpen) {
@@ -288,15 +281,22 @@ export function GitHubTrendingPlugin({
           <span>模型</span>
           <strong>{DEEPSEEK_MODEL_LABEL}</strong>
         </div>
-        <label className="github-trending__field">
-          <span>DeepSeek API Key</span>
+        <div className="github-trending__field">
+          <label htmlFor="github-trending-api-key">DeepSeek API Key（可选）</label>
+          <small className="github-trending__mode-hint">
+            配置后生成中文简介；不配置则显示 GitHub 原文。
+          </small>
           <input
             autoComplete="off"
+            id="github-trending-api-key"
             onChange={(event) => setDraftApiKey(event.target.value)}
             type="password"
             value={draftApiKey}
           />
-        </label>
+          <small aria-live="polite" className="github-trending__key-length">
+            已输入 {Array.from(draftApiKey).length} 个字符
+          </small>
+        </div>
         <button className="primary-button github-trending__save" type="submit">
           <Save aria-hidden="true" size={15} />
           保存
@@ -334,7 +334,6 @@ export function GitHubTrendingPlugin({
       </div>
       {linkError ? <p className="github-trending__notice">{linkError}</p> : null}
       <TrendingPeriodContent
-        hasApiKey={Boolean(configRef.current.apiKey.trim())}
         onOpenRepository={handleOpenRepository}
         period={activePeriod}
         state={activeState}

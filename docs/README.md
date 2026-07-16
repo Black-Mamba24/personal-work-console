@@ -26,7 +26,7 @@ PRD 用于表达产品需求，不直接指导 Codex 编写代码。“增量”
    - 状态：已实现；2026-07-15 用户验收通过，证据见[验收记录](changes/0006-iteration-closeout-automation/superpowers/reviews/iteration-closeout-automation-acceptance.md)
 7. [Change 0007：GitHub趋势插件](changes/0007-github-trending-plugin/README.md)
    - 父迭代：`0006-iteration-closeout-automation`
-   - 状态：已实现并通过自动化、构建与真实 GitHub 页面抽样；待用户验收，证据见[实现验证记录](changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md)
+   - 状态：已实现；2026-07-17 用户验收通过，证据见[验收记录](changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md)
 
 ## 当前产品需求参考
 
@@ -44,7 +44,7 @@ Change 0005 已形成相对父迭代的[增量产品需求](changes/0005-ai-news
 
 Change 0006 已形成相对父迭代的[已确认增量产品需求](changes/0006-iteration-closeout-automation/prd/iteration-prd.md)、[已批准技术规格](changes/0006-iteration-closeout-automation/superpowers/specs/iteration-closeout-automation.md)、[已执行实施计划](changes/0006-iteration-closeout-automation/superpowers/plans/iteration-closeout-automation.md)与[验收记录](changes/0006-iteration-closeout-automation/superpowers/reviews/iteration-closeout-automation-acceptance.md)，并于 2026-07-15 完成用户验收与真实收口。
 
-Change 0007 已形成相对父迭代的[已确认增量产品需求](changes/0007-github-trending-plugin/prd/iteration-prd.md)、[已批准技术规格](changes/0007-github-trending-plugin/superpowers/specs/github-trending-plugin.md)、[已执行实施计划](changes/0007-github-trending-plugin/superpowers/plans/github-trending-plugin.md)和[实现验证记录](changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md)。当前实现已通过自动化、构建和真实 GitHub 页面抽样，真实 DeepSeek 翻译端到端待使用本机 Key 验证；在用户验收前不得标记为完成。
+Change 0007 已形成相对父迭代的[已确认增量产品需求](changes/0007-github-trending-plugin/prd/iteration-prd.md)、[已批准技术规格](changes/0007-github-trending-plugin/superpowers/specs/github-trending-plugin.md)、[已执行实施计划](changes/0007-github-trending-plugin/superpowers/plans/github-trending-plugin.md)和[验收记录](changes/0007-github-trending-plugin/superpowers/reviews/github-trending-plugin-acceptance.md)。自动化、构建、真实 GitHub 传输、DeepSeek 中文结果与桌面实机检查均已通过，并于 2026-07-17 完成用户验收。后续产品或实现变更必须分配新的 Change ID，不得回写本 change 的需求与规格。
 
 根目录不保存第二份 PRD 或 spec 正文。理解产品背景时读取最近的全量基线及其后的增量 PRD；实施代码时只使用当前 change 已批准的 spec，不从 PRD 链自行推断实现。
 

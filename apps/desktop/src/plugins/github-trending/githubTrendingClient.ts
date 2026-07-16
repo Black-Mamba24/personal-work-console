@@ -7,6 +7,7 @@ const GITHUB_ORIGIN = "https://github.com";
 const SHANGHAI_TIME_ZONE = "Asia/Shanghai";
 const MAX_SUMMARY_CHARS = 150;
 const MAX_README_CHARS = 6000;
+const MIN_CHINESE_CONTENT_RATIO = 0.2;
 
 export type GithubTrendingPeriod = "weekly" | "monthly";
 
@@ -75,6 +76,15 @@ function normalizeText(value: string): string {
 
 function takeCharacters(value: string, limit: number): string {
   return Array.from(normalizeText(value)).slice(0, limit).join("");
+}
+
+function isChineseSummary(value: string): boolean {
+  const contentCharacters = Array.from(value)
+    .filter((character) => /[\p{L}\p{N}]/u.test(character));
+  const chineseCharacters = contentCharacters
+    .filter((character) => /[\u3400-\u9fff]/u.test(character));
+  return chineseCharacters.length > 0
+    && chineseCharacters.length / contentCharacters.length >= MIN_CHINESE_CONTENT_RATIO;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -200,7 +210,11 @@ function isDateKey(value: unknown): value is string {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function decodeCachedItem(value: unknown): GithubTrendingItem | null {
+function decodeCachedItem(
+  value: unknown,
+  maxSummaryChars: number,
+  requireChinese: boolean,
+): GithubTrendingItem | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -218,35 +232,50 @@ function decodeCachedItem(value: unknown): GithubTrendingItem | null {
     !Number.isSafeInteger(periodStars) ||
     (periodStars as number) < 0 ||
     normalizeText(summary).length === 0 ||
-    Array.from(summary).length > MAX_SUMMARY_CHARS
+    Array.from(summary).length > maxSummaryChars ||
+    (requireChinese && !isChineseSummary(summary))
   ) {
     return null;
   }
   return { fullName, owner, repository, url, periodStars: periodStars as number, summary };
 }
 
-function decodeCachedItems(value: unknown): GithubTrendingItem[] | null {
+function decodeCachedItems(
+  value: unknown,
+  maxSummaryChars: number,
+  requireChinese: boolean,
+): GithubTrendingItem[] | null {
   if (!Array.isArray(value)) {
     return null;
   }
-  const items = value.map(decodeCachedItem);
+  const items = value.map((item) => decodeCachedItem(item, maxSummaryChars, requireChinese));
   return items.every((item): item is GithubTrendingItem => item !== null) ? items : null;
 }
 
-function decodeCache(value: unknown): GithubTrendingSnapshot | null {
+function decodeCache(
+  value: unknown,
+  maxSummaryChars: number,
+  requireChinese: boolean,
+): GithubTrendingSnapshot | null {
   if (!isRecord(value) || !isDateKey(value.dateKey)) {
     return null;
   }
-  const weekly = decodeCachedItems(value.weekly);
-  const monthly = decodeCachedItems(value.monthly);
+  const weekly = decodeCachedItems(value.weekly, maxSummaryChars, requireChinese);
+  const monthly = decodeCachedItems(value.monthly, maxSummaryChars, requireChinese);
   return weekly && monthly ? { dateKey: value.dateKey, weekly, monthly } : null;
 }
 
 export function decodeGithubTrendingConfig(value: unknown): GithubTrendingConfig {
   const record = isRecord(value) ? value : {};
+  const apiKey = typeof record.apiKey === "string" ? record.apiKey : "";
+  const hasApiKey = Boolean(apiKey.trim());
   return {
-    apiKey: typeof record.apiKey === "string" ? record.apiKey : "",
-    cache: decodeCache(record.cache),
+    apiKey,
+    cache: decodeCache(
+      record.cache,
+      hasApiKey ? MAX_SUMMARY_CHARS : MAX_README_CHARS,
+      hasApiKey,
+    ),
   };
 }
 
@@ -298,8 +327,12 @@ function readTranslations(
     }
 
     responseIds.add(value.id);
-    const summary = takeCharacters(value.summary, MAX_SUMMARY_CHARS);
-    if (!summary || !/[\u3400-\u9fff]/u.test(summary)) {
+    const summary = normalizeText(value.summary);
+    if (
+      !summary
+      || Array.from(summary).length > MAX_SUMMARY_CHARS
+      || !isChineseSummary(summary)
+    ) {
       complete = false;
       continue;
     }
@@ -316,7 +349,6 @@ function readTranslations(
 
 function finalizePeriod(
   result: GithubTrendingSourcePeriodResult,
-  sources: Map<string, GithubSummaryInput>,
   summaries: Map<string, string>,
 ): GithubTrendingPeriodResult {
   if (result.items === null) {
@@ -325,12 +357,8 @@ function finalizePeriod(
 
   return {
     error: null,
-    items: result.items.map(({ sourceDescription: _sourceDescription, ...item }) => {
-      const source = sources.get(item.fullName);
-      const summary = summaries.get(item.fullName)
-        ?? (source?.sourceKind === "trending-description"
-          ? takeCharacters(source.text, MAX_SUMMARY_CHARS)
-          : NO_SUMMARY);
+    items: result.items.map(({ sourceDescription, ...item }) => {
+      const summary = summaries.get(item.fullName) ?? sourceDescription ?? NO_SUMMARY;
       return { ...item, summary };
     }),
   };
@@ -345,6 +373,7 @@ export async function fetchGithubTrendingRefresh({
   now: Date;
   transport: GithubTrendingTransport;
 }): Promise<GithubTrendingRefreshResult> {
+  const hasApiKey = Boolean(apiKey.trim());
   const [weeklySettled, monthlySettled] = await Promise.allSettled([
     transport.fetchTrending("weekly").then((html) => parseGithubTrendingHtml(html, "weekly")),
     transport.fetchTrending("monthly").then((html) => parseGithubTrendingHtml(html, "monthly")),
@@ -364,7 +393,12 @@ export async function fetchGithubTrendingRefresh({
   const readmeTargets = new Map<string, GithubTrendingSourceItem>();
   for (const period of [weeklySource, monthlySource]) {
     for (const item of period.items ?? []) {
-      if (item.sourceDescription === null && !readmeTargets.has(item.fullName)) {
+      if (
+        hasApiKey
+        && (item.sourceDescription === null
+          || Array.from(item.sourceDescription).length > MAX_SUMMARY_CHARS)
+        && !readmeTargets.has(item.fullName)
+      ) {
         readmeTargets.set(item.fullName, item);
       }
     }
@@ -389,8 +423,12 @@ export async function fetchGithubTrendingRefresh({
 
   const sources = new Map<string, GithubSummaryInput>();
   for (const [fullName, items] of occurrences) {
+    if (!hasApiKey) {
+      continue;
+    }
     const description = items.find((item) => item.sourceDescription !== null)?.sourceDescription;
-    if (description) {
+    const readme = readmes.get(fullName);
+    if (description && Array.from(description).length <= MAX_SUMMARY_CHARS) {
       sources.set(fullName, {
         id: fullName,
         sourceKind: "trending-description",
@@ -398,9 +436,14 @@ export async function fetchGithubTrendingRefresh({
       });
       continue;
     }
-    const readme = readmes.get(fullName);
     if (readme) {
       sources.set(fullName, { id: fullName, sourceKind: "readme", text: readme });
+    } else if (description) {
+      sources.set(fullName, {
+        id: fullName,
+        sourceKind: "trending-description",
+        text: description,
+      });
     }
   }
 
@@ -417,8 +460,8 @@ export async function fetchGithubTrendingRefresh({
     }
   }
 
-  const weekly = finalizePeriod(weeklySource, sources, summaries);
-  const monthly = finalizePeriod(monthlySource, sources, summaries);
+  const weekly = finalizePeriod(weeklySource, summaries);
+  const monthly = finalizePeriod(monthlySource, summaries);
   const dateKey = getShanghaiDateKey(now);
   const cache = weekly.items !== null
     && monthly.items !== null

@@ -3,8 +3,8 @@
 ## 1. 文档状态
 
 - Change ID：`0007-github-trending-plugin`
-- 状态：已批准；待实现
-- 日期：2026-07-15
+- 状态：已批准；已实现，2026-07-17 用户验收通过
+- 日期：2026-07-16
 - 产品参考：[Change 0007 增量产品需求](../../prd/iteration-prd.md)
 
 本文档是 Change 0007 的单一代码实施指导文档。实现不得要求执行者再从历史 PRD 或聊天记录推断本 change 的行为。
@@ -16,7 +16,7 @@
 1. 用户需要在花生桌面内直接查看 GitHub 周榜和月榜，并看到对应周期新增 star 数。
 2. GitHub Trending 简介大多不是中文；README 又可能混入安装、命令和配置内容，需要形成 150 字以内、只描述项目价值的中文简介。
 3. 榜单一天内变化有限，启动或重新聚焦时应优先复用当天完整结果，避免重复抓取和重复消耗 DeepSeek token。
-4. DeepSeek API Key 必须由 `GitHub趋势` 插件独立管理并本地持久化，插件从工作台移除后重新添加仍保留。
+4. DeepSeek API Key 是可选配置：配置后生成中文简介，不配置时展示 GitHub 原文；已配置的 Key 由 `GitHub趋势` 独立管理并本地持久化，插件移除后重新添加仍保留。
 
 实现必须同时保护插件隔离：健康提醒、JSON 工具、二维码生成器和 AI资讯的组件逻辑、刷新机制与标题栏操作不得改变。
 
@@ -26,8 +26,8 @@
 
 - 注册内置插件 `GitHub趋势`，插件 ID 固定为 `github-trending`。
 - 在一个一体式分段控件中切换 `周榜` 与 `月榜`，展示 GitHub 页面实际返回的全部条目，不分页。
-- 通过受限 Tauri 命令读取 GitHub Trending HTML、缺失简介仓库的 README，并打开仓库链接。
-- 使用固定的 DeepSeek V4 模型批量生成中文简介；单条失败时回退但不缓存半成品。
+- 通过受限 Tauri 命令读取 GitHub Trending HTML、空简介或长简介仓库的 README，并打开仓库链接。
+- 配置 Key 时使用固定的 DeepSeek V4 模型批量生成中文简介；不配置 Key 时跳过 README 与 DeepSeek，直接展示 GitHub 原文。
 - 在插件实例 `config` 中保存 API Key 和最近一次完整日期快照。
 - 只在应用启动、插件重新挂载或窗口重新聚焦时检查刷新；当天完整缓存存在时不产生远程请求。
 - 在 `GitHub趋势` 卡片标题栏恢复省略号菜单，并在插件内容区提供独立设置表单。
@@ -35,13 +35,14 @@
 ### 3.2 成功标准
 
 - weekly 与 monthly 页面均按页面顺序完整解析，必要字段缺失时不会缓存残缺榜单。
-- 每条最终展示 `owner/repository`、正确周期新增 star 数、最多 150 个字符的简介和 GitHub 仓库链接。
-- Trending 简介非空时不请求 README；为空时才调用 GitHub README 端点。
+- 每条最终展示 `owner/repository`、正确周期新增 star 数、简介和 GitHub 仓库链接；正常 DeepSeek 结果最多 150 个字符，失败回退的原始 Trending 简介不做硬截断。
+- Trending 简介非空且不超过 150 个字符时不请求 README；为空或超过 150 个字符时调用 GitHub README 端点生成短概述。
 - 两榜简介在一次 DeepSeek 请求中批量处理，重复仓库只发送一次源文案。
 - 任一待处理简介缺少有效中文结果时，本次列表仍可显示回退文案，但不覆盖本地缓存。
 - 当天完整缓存命中时，启动、聚焦和 Tab 切换的 GitHub、README、DeepSeek 请求数都为 0。
-- 无当天缓存且无 API Key 时不发请求；保存非空 Key 后立即刷新。
-- API Key 输入始终是密码模式，不提供明文显示；Key 只存在于插件本地配置和调用 DeepSeek 的内存参数中。
+- 无当天缓存且无 API Key 时仍获取 weekly/monthly，但 README 和 DeepSeek 请求数为 0；完整原文结果缓存一天。
+- API Key 新增、删除或更换时使旧缓存失效并立即联网刷新；保存相同 Key 时继续复用当天缓存。
+- API Key 输入标记为可选，始终是密码模式，不提供明文显示；完整明文 Key 只存在于插件本地配置和调用 DeepSeek 的内存参数中，连续状态保存不得把它覆盖回旧值。
 - 从工作台移除再添加后，API Key、缓存和布局仍保留。
 - 不新增前端运行时依赖，不新增通用 HTTP 代理、通用模型配置或全局插件设置框架。
 
@@ -163,7 +164,7 @@ HTML 解析后的 `sourceDescription`、README 原文、DeepSeek 输入和请求
 
 - `apiKey` 只有在类型为 string 时保留，否则回退为空字符串。
 - `cache` 必须包含合法 `YYYY-MM-DD` 日期键和两个数组。
-- 每个缓存条目必须包含非空 `fullName/owner/repository/url/summary`、非负有限整数 `periodStars`，且 URL 必须是与 owner/repository 一致的 GitHub HTTPS 仓库 URL。
+- 每个缓存条目必须包含非空 `fullName/owner/repository/url/summary`、非负有限整数 `periodStars`，且 URL 必须是与 owner/repository 一致的 GitHub HTTPS 仓库 URL。中文模式 summary 最多 150 个 Unicode 字符且必须通过第 9.4 节的中文内容占比校验；原文模式允许完整 Trending 简介，但解码上限为 6000 个 Unicode 字符。
 - 任一缓存字段非法时忽略整个 cache，不影响可用的 `apiKey`。
 - 旧配置 `{}` 解码为 `{ apiKey: "", cache: null }`。
 
@@ -176,6 +177,8 @@ HTML 解析后的 `sourceDescription`、README 原文、DeepSeek 输入和请求
 - 只更新目标 `github-trending` 实例的 `config` 和 `updatedAt`。
 - 同步更新 `workspace.updatedAt`。
 - 复用现有 `persistState` 保存队列和错误提示。
+- 所有工作台状态变换必须从 `appStateRef.current` 的最新快照计算；不能使用事件 handler 闭包中的旧 `appState`。这样配置保存后紧邻发生的布局保存仍会保留完整 API Key。
+- 规范化后的 API Key 值发生变化时，插件组件提交 `{ apiKey: nextKey, cache: null }`，使旧缓存失效并立即重建对应的原文或中文缓存；新增、删除和非空 Key 替换使用同一规则。
 - 不新增只被调用一次的 `workbench-core` 通用配置 API。
 
 现有 `removePluginFromWorkbench` 不删除实例和 `config`，`addOrRestorePlugin` 恢复同一实例，因此无需迁移或额外恢复逻辑。必须增加回归测试证明 Key、cache 和 `lastLayout` 在移除/恢复后逐字段保留。
@@ -195,7 +198,7 @@ open_github_repository_url(url: String) -> Result<(), String>
 约束：
 
 - `fetch_github_trending` 只接受 `weekly` 或 `monthly`，分别构造固定 URL；拒绝其他值。
-- 所有 GitHub 请求使用固定 `User-Agent: pwc-github-trending/0.1` 和 15 秒超时。
+- 所有 GitHub 请求使用固定 `User-Agent: pwc-github-trending/0.1` 和 15 秒超时；HTTP 客户端必须支持 gzip 响应解压，避免公开 Trending HTML 的未压缩正文超时。
 - `fetch_github_readme` 只允许合法 owner 段和 repository 段，然后构造固定 `https://api.github.com/repos/{owner}/{repository}/readme`。
 - README 请求设置 `Accept: application/vnd.github.raw+json`。
 - README 200 返回 raw 文本；404 返回 `Ok(None)`；403、429、5xx 与网络错误返回短错误。
@@ -224,14 +227,15 @@ open_github_repository_url(url: String) -> Result<(), String>
 
 ### 8.3 README 兜底
 
-- 只有 `sourceDescription === null` 的仓库才调用 `fetchReadme`。
+- 只有配置了非空 API Key 才进入 README 兜底；无 Key 原文模式不得调用 `fetchReadme`。
+- `sourceDescription === null` 或规范化后超过 150 个 Unicode 字符的仓库才调用 `fetchReadme`。
 - 同一仓库同时出现在周榜和月榜时只请求一次 README。
-- README `None` 或规范化后为空是明确的“无可用 README”，该仓库最终使用 `暂无简介`，不阻止缓存。
+- README `None` 或规范化后为空是明确的“无可用 README”：原始 Trending 简介非空时继续用完整原简介作为 DeepSeek 输入；原简介为空时最终使用 `暂无简介`。明确缺失不阻止缓存。
 - README 403、429、5xx 或网络错误属于兜底未完成：界面仍用 `暂无简介`，但本次整体不可缓存。
 - README 文本在发送 DeepSeek 前执行最小收敛：移除 HTML 注释、围栏代码块、纯图片或 Badge 行，规范连续空白，并按 Unicode 字符截取前 6000 个字符。
 - 不在本地实现 Markdown 语义摘要器；安装等内容是否进入最终简介由固定 DeepSeek prompt 排除，并由人工验收抽样验证。
 
-GitHub 匿名 REST 请求通常有较低限额，因此 README 只作为空简介兜底，且当天完整缓存命中后不再调用。第一版不增加 GitHub Token 配置。
+GitHub 匿名 REST 请求通常有较低限额，因此 README 只用于空简介和超过 150 字符的长简介，且当天完整缓存命中后不再调用。第一版不增加 GitHub Token 配置。
 
 ## 9. DeepSeek 调用
 
@@ -314,12 +318,12 @@ struct GithubSummaryInput {
 
 - 顶层是 object，`items` 是数组。
 - 每个 expected id 恰好出现一次；未知 id、重复 id 或缺失 id 都使整批不可缓存。
-- `summary` 必须是规范空白后的非空 string，并至少包含一个中日韩统一表意文字字符。
-- 最终按 Unicode 字符截取最多 150 个字符。
+- `summary` 必须是规范空白后的非空 string。按 Unicode 字符统计其中的字母和数字后，中日韩统一表意文字至少占 20%；这允许项目名和技术术语保留英文，但拒绝只夹杂零星汉字的大段英文。
+- `summary` 按 Unicode 字符计算不得超过 150 个字符；超过时该条无效，禁止截取后作为成功结果。
 
 有效项使用中文 summary。无效或缺失项按来源回退：
 
-- `trending-description`：使用规范空白并截取 150 字符的原始简介。
+- 有原始 Trending 简介：使用规范空白后的完整原始简介，不做字符数截断。
 - `readme`：使用 `暂无简介`。
 
 任何 expected id 没有有效中文结果时，`cacheable=false`；有效条目仍正常使用中文结果。
@@ -361,11 +365,11 @@ export type GithubTrendingRefreshResult = {
 流水线顺序：
 
 1. 并发请求 weekly 与 monthly HTML，并分别严格解析。
-2. 对成功周期中的空简介仓库按 fullName 去重，并发读取 README。
-3. 汇总两个成功周期的源文案，按 fullName 去重。
-4. 使用一个 DeepSeek 请求批量处理。
-5. 为每个成功周期生成最终展示列表；失败周期保留 error。
-6. 只有两周期成功、所有 README 兜底明确完成、DeepSeek 批次完整且最终字段全部通过校验时，返回非空 `cache`。
+2. API Key 非空时，对成功周期中空简介或简介超过 150 个 Unicode 字符的仓库按 fullName 去重，并发读取 README；汇总源文案后使用一个 DeepSeek 请求批量处理。
+3. API Key 为空时，跳过 README 和 DeepSeek，直接把规范化后的完整 `sourceDescription` 或 `暂无简介` 作为最终 summary。
+4. 为每个成功周期生成最终展示列表；失败周期保留 error。
+5. 有 Key 时，只有两周期成功、所有 README 兜底明确完成、DeepSeek 批次完整且最终字段全部通过校验时，返回非空 `cache`。
+6. 无 Key 时，weekly/monthly 都成功且所有最终原文展示字段完整即可返回非空 `cache`；这是完整原文模式，不是半成品。
 
 任何中间失败都不得抛弃已经成功取得的另一个周期或有效条目。无法形成完整快照时 `cache=null`。
 
@@ -385,7 +389,7 @@ config.cache?.dateKey === getShanghaiDateKey(now)
 
 - `result.cache !== null` 时，通过 `onConfigChange` 保存 `{ apiKey: currentApiKey, cache: result.cache }`。
 - `result.cache === null` 时不调用缓存写入，不清空或覆盖原 cache。
-- 保存 API Key 时保留原 cache；清空 Key 时也保留原 cache。
+- 保存 API Key 时比较当前值与 `trim()` 后的新值；值不变则保留原 cache，值发生新增、删除或替换则清空 cache 并立即刷新。刷新成功后的完整结果可写入当天 cache；失败时保持无当天 cache。
 - 只有最新请求序号可以更新 UI 或持久化缓存；较早请求晚返回时必须被丢弃。
 - 请求完成前若 API Key 已改变，旧 Key 发起的结果不得写入缓存。
 
@@ -412,11 +416,11 @@ type GitHubTrendingPluginProps = {
 
 - 组件挂载时先解码 config。
 - 当天 cache 命中：直接显示，不刷新。
-- 当天 cache 未命中且 API Key 非空：立即刷新。
-- 当天 cache 未命中且 API Key 为空：不刷新；有旧 cache 则显示旧数据和配置提示，无旧 cache 则显示配置引导。
+- 当天 cache 未命中：无论 API Key 是否为空都立即获取 weekly/monthly；有旧 cache 时先显示旧数据。
+- API Key 非空时继续 README 与 DeepSeek 中文流程；API Key 为空时跳过二者并形成英文原文缓存。
 - 监听 `window.focus` 与 `document.visibilitychange`。只有 `document.visibilityState === "visible"` 且 `document.hasFocus()` 时调用同一个 `maybeRefresh`。
 - 同一次聚焦的重复事件、同一 Key 的进行中请求必须合并。
-- 保存新的非空 Key 后，如果当天 cache 未命中，立即调用 `maybeRefresh`。
+- 规范化后的 API Key 值发生变化后先使当前 cache 失效，再立即调用 `maybeRefresh`；新增、删除和非空 Key 替换均不得命中旧 cache。
 - 组件卸载时移除 listener，并用请求序号阻止未完成 Promise 更新状态。
 
 不创建 interval，不监听 Tab 切换触发网络，不提供手动刷新。
@@ -433,6 +437,12 @@ type GitHubTrendingPluginProps = {
 DeepSeek 部分失败不把周期标成 error；周期数据仍是 `ready`，只是不写 cache。
 
 ## 12. UI 与交互
+
+工作台继续只允许从 `.plugin-card__drag-zone` 标题区启动拖动。`react-grid-layout` 必须使用能解释现有 `draggableHandle`、`isDraggable`、`isResizable` 和自定义 resize handle 属性的兼容入口；插件内容区及其中的空白区域不得启动拖动。
+
+工作台全局标题栏继续使用 sticky，但 sticky 偏移固定为 `top: 0`。为保持初始视觉位置不变，桌面端把 `.app-shell` 原有 24px 顶部 padding 移到 `.toolbar` 的 `padding-top`；`max-width: 960px` 时同理把 16px 顶部 padding 移入 `.toolbar`。标题栏的不透明背景因此覆盖从滚动视口顶部到标题栏底部的完整区域，网格卡片滚动到该区域时被裁在标题栏下方，不会从标题上方露出。
+
+不得为此引入 JavaScript 滚动监听、额外滚动容器或布局坐标迁移；只调整现有 sticky 偏移和对应 CSS padding。
 
 ### 12.1 标题栏省略号菜单
 
@@ -482,7 +492,9 @@ DeepSeek 部分失败不把周期标成 error；周期数据仍是 `ready`，只
 - lucide `ArrowLeft` 图标按钮，`aria-label` 和 `title` 均为 `返回榜单`。
 - 紧凑标题 `设置`。
 - 只读模型行：标签 `模型`，值 `DeepSeek V4`。
-- API Key label 与 `<input type="password" autoComplete="off">`。
+- `DeepSeek API Key（可选）` label 与 `<input type="password" autoComplete="off">`。
+- 输入框附近只显示一句模式说明：`配置后生成中文简介；不配置则显示 GitHub 原文。`
+- 输入框下方实时显示 `已输入 N 个字符`，只暴露长度，不暴露 Key 内容。
 - lucide `Save` + `保存` 的 submit 按钮。
 
 打开设置时用当前已保存 Key 初始化草稿。返回榜单但未提交时丢弃草稿。提交时 trim 输入：
@@ -490,11 +502,11 @@ DeepSeek 部分失败不把周期标成 error；周期数据仍是 `ready`，只
 - 非空：保存新 Key。
 - 空：保存空字符串，表示清除 Key。
 
-API Key 不得渲染在普通文本、placeholder、title、aria-label、成功提示或错误提示中。设置界面不提供眼睛图标或其他明文显示方式。
+API Key 不得渲染在普通文本、placeholder、title、aria-label、成功提示或错误提示中；字符数反馈是唯一允许展示的输入派生信息。设置界面不提供眼睛图标或其他明文显示方式。
 
 ### 12.4 固定文案
 
-- 无 API Key 且无当天缓存：`请先设置 DeepSeek API Key`
+- 设置模式说明：`配置后生成中文简介；不配置则显示 GitHub 原文。`
 - 首次加载：`正在加载 GitHub趋势...`
 - GitHub 无旧数据失败：`GitHub趋势加载失败`
 - 有旧数据刷新失败：`更新失败，已显示上次结果`
@@ -509,7 +521,7 @@ API Key 不得渲染在普通文本、placeholder、title、aria-label、成功�
 
 - Trending 非 2xx、超时或解析失败：对应周期 error；已有旧数据时保留旧数据。
 - 一边失败不阻止另一边展示，但缓存必须为空。
-- README 404/空内容是明确无简介；README 临时错误显示 `暂无简介` 但使缓存无效。
+- README 404/空内容是明确结果；README 临时错误使缓存无效。条目有原始 Trending 简介时完整回退原文，没有原始简介时显示 `暂无简介`。
 - 外链校验失败或系统打开失败只设置插件内短错误，不改变榜单或 cache。
 
 ### 13.2 DeepSeek
@@ -596,6 +608,7 @@ API Key 不得渲染在普通文本、placeholder、title、aria-label、成功�
 
 - weekly/monthly 构造固定 URL，其他 period 被拒绝。
 - GitHub 请求带固定 User-Agent，README 请求带 raw Accept。
+- 真实联网冒烟测试可在默认跳过模式下验证 Rust 传输层能在 15 秒内完整读取压缩后的 Trending HTML。
 - owner/repository 非法字符和路径穿越输入被拒绝。
 - README 404 映射为 `None`，429 映射为短错误。
 - GitHub 外链只允许恰好两段的 `https://github.com` 仓库 URL。
@@ -608,20 +621,21 @@ API Key 不得渲染在普通文本、placeholder、title、aria-label、成功�
 - weekly/monthly fixture 保持 DOM 顺序并正确解析千分位 star 数。
 - 可选简介为空时得到 `null`，必要字段缺失时整个周期失败。
 - 零条目只有明确 `.blankslate` 才是成功空榜单。
-- 有 Trending 简介时 README 请求数为 0。
+- 有不超过 150 个字符的 Trending 简介时 README 请求数为 0；超过 150 个字符时请求 README。
 - 无简介仓库按 fullName 去重读取 README；周月重复仓库只请求一次。
 - README 代码块、Badge 和 HTML 注释被移除，输入最多 6000 Unicode 字符。
 - 两榜源文案去重后只调用一次 DeepSeek。
 - DeepSeek 全部有效时生成非空 cache。
 - DeepSeek 缺一项、重复项、非法 JSON、非中文或整体失败时使用正确回退且 cache 为 null。
 - README 404 可形成 `暂无简介` 并保持 cacheable；README 429 显示 `暂无简介` 但 cache 为 null。
-- 输出和原文回退都最多 150 Unicode 字符。
+- DeepSeek 输出超过 150 Unicode 字符时视为无效，不直接截断；有原始 Trending 简介时完整回退规范化原文且 cache 为 null。
+- 无 Key 时只请求 weekly/monthly，不请求 README 或 DeepSeek；完整原文与 `暂无简介` 结果可以形成当天 cache，长原文不截断。
 - `Asia/Shanghai` 日期跨 UTC 边界正确。
 - config 解码接受合法 cache，拒绝 URL、star 或日期非法的 cache。
 
 ### 16.4 组件测试
 
-- 无 Key、无 cache 时显示设置引导且请求数为 0。
+- 无 Key、无 cache 时显示加载状态并请求 weekly/monthly；README 和 DeepSeek 请求数为 0，完成后展示英文原文并保存当天 cache。
 - 当天 cache 命中时两榜可切换，挂载和 focus 请求数仍为 0。
 - 过期 cache + Key 时先显示旧数据并刷新。
 - 挂载时无当天 cache 且有 Key，只启动一次周月批量刷新。
@@ -630,9 +644,10 @@ API Key 不得渲染在普通文本、placeholder、title、aria-label、成功�
 - 没有手动刷新按钮和 interval。
 - 周榜/月榜使用同一分段控件并具有正确 `aria-pressed`。
 - 列表展示完整名称、周期 star 文案、简介；点击标题调用白名单外链 transport。
-- 设置视图使用 password input，模型显示 `DeepSeek V4`，没有明文显示开关。
+- 设置视图使用可选 password input，模型显示 `DeepSeek V4`，没有明文显示开关，按输入实时显示字符数，并显示两种模式的短文案。
 - 未提交返回不保存；保存/清空 Key 分别写入正确配置。
-- 保存非空 Key 且无当天 cache 后立即刷新。
+- 保存完整明文 Key 后紧邻触发布局保存，最终持久化状态仍保留完整 Key。
+- 新增、删除或更换 API Key 时清除旧 cache 并立即刷新；保存相同 Key 时保留当天 cache。
 
 ### 16.5 工作台集成与回归
 
@@ -642,6 +657,8 @@ API Key 不得渲染在普通文本、placeholder、title、aria-label、成功�
 - 设置表单在插件卡片内部，不出现 dialog。
 - 配置更新进入现有持久化保存队列。
 - 从工作台移除再添加后 Key、cache 和布局仍在。
+- 网格使用 `react-grid-layout` 兼容入口，现有标题区 selector 生效，插件内容区不能启动拖动。
+- 标题栏内联样式为 `position: sticky; top: 0; z-index: 8`；桌面和窄屏顶部间距分别由标题栏自身的 24px 与 16px padding 承担，`.app-shell` 不再提供顶部 padding。
 - 健康提醒、JSON 工具、二维码生成器和 AI资讯现有测试全部通过。
 
 ### 16.6 真实网络抽样
@@ -672,10 +689,10 @@ npm run tauri -- build
 - 是否只刷新当前 Tab，导致另一榜缓存不是同一日期快照？如果是，违反缓存定义。
 - 是否添加了手动刷新、5 分钟计时器或 Tab 切换请求？如果是，违反刷新规则。
 - 是否当天 cache 命中后仍请求 GitHub、README 或 DeepSeek？如果是，违反缓存目标。
-- 是否只缓存成功的一边、部分翻译或英文回退？如果是，缓存了半成品。
+- 是否缓存成功的一边或部分翻译？如果是，缓存了半成品。无 Key 时两榜完整的 GitHub 原文缓存属于已批准的完整模式，不在此列。
 - 是否因一条翻译缺失而隐藏整个榜单？如果是，违反失败回退。
 - 是否把未经处理的 README 安装内容当作失败回退？如果是，违反简介边界。
-- 是否对有 Trending 简介的仓库仍抓 README？如果是，增加不必要成本。
+- 是否对不超过 150 个字符的 Trending 简介仍抓 README？如果是，增加不必要成本。
 - 是否把 API Key 写入日志、错误、URL、cache 或其他插件配置？如果是，突破安全边界。
 - 是否使用 Keychain 或新增加密层？如果是，超出用户确认的第一版范围。
 - 是否把 GitHub/DeepSeek 命令做成任意 URL、model 或 prompt 代理？如果是，过度扩张能力。

@@ -280,6 +280,16 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "需要访问公开 GitHub Trending 页面"]
+    fn live_github_trending_request_succeeds() {
+        for period in ["weekly", "monthly"] {
+            let html = tauri::async_runtime::block_on(fetch_github_trending(period.to_string()))
+                .expect("GitHub Trending 请求应成功");
+            assert!(html.contains("Box-row"));
+        }
+    }
+
+    #[test]
     fn readme_url_rejects_path_injection() {
         assert!(readme_url("openai", "codex").is_ok());
         assert!(readme_url("../openai", "codex").is_err());

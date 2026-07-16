@@ -14,6 +14,10 @@ const gridLayoutProps = vi.hoisted(() => ({
   current: null as Record<string, unknown> | null,
 }));
 
+const gridLayoutEntrypoint = vi.hoisted(() => ({
+  current: null as "legacy" | "v2" | null,
+}));
+
 const resizeObserverState = vi.hoisted(() => ({
   callback: null as ResizeObserverCallback | null,
   disconnect: vi.fn(),
@@ -57,6 +61,15 @@ vi.mock("../plugins/qr/qrTools", async () => {
 
 vi.mock("react-grid-layout", () => ({
   default: ({ children, ...props }: ComponentProps<"div"> & { children?: ReactNode }) => {
+    gridLayoutEntrypoint.current = "v2";
+    gridLayoutProps.current = props;
+    return <div data-testid="grid-layout">{children}</div>;
+  },
+}));
+
+vi.mock("react-grid-layout/legacy", () => ({
+  default: ({ children, ...props }: ComponentProps<"div"> & { children?: ReactNode }) => {
+    gridLayoutEntrypoint.current = "legacy";
     gridLayoutProps.current = props;
     return <div data-testid="grid-layout">{children}</div>;
   },
@@ -730,6 +743,7 @@ describe("WorkbenchPage", () => {
     render(<WorkbenchPage platform={bridge()} />);
     await addJsonPlugin();
 
+    expect(gridLayoutEntrypoint.current).toBe("legacy");
     expect(gridLayoutProps.current?.isDraggable).toBe(true);
     expect(gridLayoutProps.current?.isResizable).toBe(true);
     expect(gridLayoutProps.current?.draggableHandle).toBe(".plugin-card__drag-zone");
@@ -923,6 +937,86 @@ describe("WorkbenchPage", () => {
     expect(restored?.lastLayout).toEqual(githubBefore?.lastLayout);
   });
 
+  it("GitHub趋势 完整明文 Key 不会被紧邻的布局保存覆盖回旧值", async () => {
+    githubTrendingPropsMock.mockClear();
+    const initialState = addOrRestorePlugin(
+      createEmptyAppState("2026-07-15T00:00:00.000Z"),
+      "github-trending",
+      "2026-07-15T00:00:00.000Z",
+    );
+    initialState.pluginInstances[0].config = { apiKey: "x", cache: null };
+    const saveAppState = vi.fn(async () => undefined);
+
+    render(<WorkbenchPage platform={bridge({
+      loadAppState: vi.fn(async () => initialState),
+      saveAppState,
+    })} />);
+
+    await waitFor(() => expect(getLatestGithubTrendingProps()).toBeDefined());
+    const nextApiKey = "sk-test-complete-plaintext-key";
+    act(() => {
+      const props = getLatestGithubTrendingProps() as {
+        onConfigChange: (config: Record<string, unknown>) => void;
+      };
+      props.onConfigChange({ apiKey: nextApiKey, cache: null });
+      const onDragStop = gridLayoutProps.current?.onDragStop as
+        | ((layout: Array<Record<string, unknown>>) => void)
+        | undefined;
+      onDragStop?.(gridLayoutProps.current?.layout as Array<Record<string, unknown>>);
+    });
+
+    await waitFor(() => expect(saveAppState).toHaveBeenCalledTimes(2));
+    const githubConfig = getLatestSavedState(saveAppState).pluginInstances
+      .find((item) => item.pluginId === "github-trending")?.config;
+    expect(githubConfig).toEqual({ apiKey: nextApiKey, cache: null });
+  });
+
+  it("GitHub趋势 Key 不会被同一事件周期的健康提醒保存覆盖", async () => {
+    githubTrendingPropsMock.mockClear();
+    let initialState = addOrRestorePlugin(
+      createEmptyAppState("2026-07-15T00:00:00.000Z"),
+      "health-reminder",
+      "2026-07-15T00:00:00.000Z",
+    );
+    initialState = addOrRestorePlugin(
+      initialState,
+      "github-trending",
+      "2026-07-15T00:00:00.000Z",
+    );
+    const githubInstance = initialState.pluginInstances
+      .find((item) => item.pluginId === "github-trending");
+    if (!githubInstance) {
+      throw new Error("GitHub趋势实例不存在");
+    }
+    githubInstance.config = { apiKey: "x", cache: null };
+    const saveAppState = vi.fn(async () => undefined);
+
+    render(<WorkbenchPage platform={bridge({
+      loadAppState: vi.fn(async () => initialState),
+      saveAppState,
+    })} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "新增提醒" }));
+    await userEvent.type(screen.getByLabelText("提醒标题"), "喝水");
+    await userEvent.type(screen.getByLabelText("提醒文案"), "现在喝水");
+    await userEvent.clear(screen.getByLabelText("间隔分钟数"));
+    await userEvent.type(screen.getByLabelText("间隔分钟数"), "30");
+    const nextConfig = { apiKey: "sk-test-complete-plaintext-key", cache: null };
+
+    act(() => {
+      const props = getLatestGithubTrendingProps() as {
+        onConfigChange: (config: Record<string, unknown>) => void;
+      };
+      props.onConfigChange(nextConfig);
+      fireEvent.click(screen.getByRole("button", { name: "保存提醒" }));
+    });
+
+    await waitFor(() => expect(saveAppState).toHaveBeenCalledTimes(2));
+    const githubConfig = getLatestSavedState(saveAppState).pluginInstances
+      .find((item) => item.pluginId === "github-trending")?.config;
+    expect(githubConfig).toEqual(nextConfig);
+  });
+
   it("GitHub趋势 使用局部低 chrome 样式", () => {
     expect(appCss).toMatch(/\.plugin-card--github-trending\s*{/);
     expect(appCss).toMatch(/\.plugin-card__body--github-trending\s*{[^}]*overflow:\s*hidden;[^}]*padding:\s*0;/s);
@@ -1025,14 +1119,22 @@ describe("WorkbenchPage", () => {
     expect(screen.getByRole("dialog", { name: "插件库" })).toBeInTheDocument();
   });
 
-  it("工具栏保持 sticky", () => {
+  it("工具栏 sticky 边界贴合滚动视口顶部", () => {
     render(<WorkbenchPage platform={bridge()} />);
 
     const toolbar = screen.getByRole("banner");
 
     expect(toolbar.style.position).toBe("sticky");
-    expect(toolbar.style.top).toBe("24px");
+    expect(toolbar.style.top).toBe("0px");
     expect(toolbar.style.zIndex).toBe("8");
+  });
+
+  it("顶部视觉间距由工具栏自身的不透明背景承担", () => {
+    expect(appCss).toMatch(/\.app-shell\s*{[^}]*padding:\s*0 24px 24px;/s);
+    expect(appCss).toMatch(/\.toolbar\s*{[^}]*top:\s*0;[^}]*padding-top:\s*24px;/s);
+    expect(appCss).toMatch(
+      /@media \(max-width:\s*960px\)[\s\S]*?\.app-shell\s*{[^}]*padding:\s*0 16px 16px;[^}]*}[\s\S]*?\.toolbar\s*{[^}]*padding-top:\s*16px;/,
+    );
   });
 
   it("空工作台 CTA 打开抽屉后，首个插件添加导致 CTA 卸载时会回退到顶部插件库按钮", async () => {
